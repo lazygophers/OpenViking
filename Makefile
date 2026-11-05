@@ -165,7 +165,7 @@ run:
 		$(if $(OV_RUN_PORT),--port $(OV_RUN_PORT)) \
 		$(if $(OV_RUN_BOT_PORT),--bot-port $(OV_RUN_BOT_PORT))
 
-PIP_PYTHON := 3.12
+PIP_PYTHON := 3.14
 
 install: build-studio
 	@echo "Building wheel for pipx install..."
