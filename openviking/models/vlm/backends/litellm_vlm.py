@@ -12,10 +12,6 @@ from urllib.parse import urlparse
 
 os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
 
-import litellm
-from litellm import acompletion, completion
-from litellm.types.utils import all_litellm_params
-
 from openviking.models.model_error import model_error_boundary
 from openviking.telemetry import tracer
 from openviking.utils.message_format import format_messages, sanitize_openai_messages
@@ -25,6 +21,37 @@ from openviking_cli.utils import get_logger
 from ..base import ToolCall, VLMBase, VLMResponse
 
 logger = get_logger(__name__)
+
+
+def _ensure_litellm_imports() -> None:
+    """Import litellm on first use; module import stays cheap at startup.
+
+    Names already present in module globals (e.g. patched by tests) are kept.
+    """
+    g = globals()
+    if "litellm" not in g:
+        import litellm as _litellm
+
+        g["litellm"] = _litellm
+    if "completion" not in g:
+        from litellm import completion as _completion
+
+        g["completion"] = _completion
+    if "acompletion" not in g:
+        from litellm import acompletion as _acompletion
+
+        g["acompletion"] = _acompletion
+    if "all_litellm_params" not in g:
+        from litellm.types.utils import all_litellm_params as _all_litellm_params
+
+        g["all_litellm_params"] = _all_litellm_params
+
+
+def __getattr__(name):
+    if name in ("litellm", "completion", "acompletion", "all_litellm_params"):
+        _ensure_litellm_imports()
+        return globals()[name]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def _is_google_generate_language_endpoint(api_base: str) -> bool:
@@ -172,6 +199,7 @@ class LiteLLMVLMProvider(VLMBase):
         if self.api_key:
             self._setup_env(self.api_key, self.model)
 
+        _ensure_litellm_imports()
         litellm.suppress_debug_info = True
         litellm.drop_params = True
 

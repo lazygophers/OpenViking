@@ -30,35 +30,6 @@ from openviking.server.identity import Role
 from openviking.server.models import ERROR_CODE_TO_HTTP_STATUS, ErrorInfo, Response
 from openviking.server.profile_middleware import ProfileMiddleware
 from openviking.server.request_id import REQUEST_ID_HEADER, RequestIdMiddleware
-from openviking.server.routers import (
-    acl_router,
-    admin_router,
-    agent_evolution_router,
-    bot_router,
-    bot_studio_router,
-    compile_router,
-    console_router,
-    content_router,
-    debug_router,
-    filesystem_router,
-    metrics_router,
-    observer_router,
-    openviking_assets_router,
-    pack_router,
-    privacy_configs_router,
-    resources_router,
-    rules_router,
-    search_router,
-    sessions_router,
-    skills_router,
-    snapshot_router,
-    stats_router,
-    system_router,
-    tasks_router,
-    user_settings_router,
-    watches_router,
-    webdav_router,
-)
 from openviking.server.timing_middleware import RequestTimingMiddleware
 from openviking.service.core import OpenVikingService
 from openviking.service.task_tracker import get_task_tracker
@@ -670,7 +641,39 @@ def create_app(
     else:
         logger.info("Bot API proxy disabled (use --with-bot to enable)")
 
-    # Register routers
+    # Register routers. Imported here (not at module level) so importing
+    # openviking.server.app stays cheap; every route still registers before
+    # the server starts serving.
+    from openviking.server.routers import (
+        acl_router,
+        admin_router,
+        agent_evolution_router,
+        bot_router,
+        bot_studio_router,
+        compile_router,
+        console_router,
+        content_router,
+        debug_router,
+        filesystem_router,
+        metrics_router,
+        observer_router,
+        openviking_assets_router,
+        pack_router,
+        privacy_configs_router,
+        resources_router,
+        rules_router,
+        search_router,
+        sessions_router,
+        skills_router,
+        snapshot_router,
+        stats_router,
+        system_router,
+        tasks_router,
+        user_settings_router,
+        watches_router,
+        webdav_router,
+    )
+
     app.include_router(system_router)
     app.include_router(acl_router)
     app.include_router(admin_router)

@@ -8,14 +8,13 @@ import asyncio
 import os
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional
+from typing import TYPE_CHECKING, Any, Dict, Optional
 
 import httpx
-from lark_oapi.core.cache import ICache
 
-from openviking.parse.accessors.feishu_token import (
-    resolve_feishu_tenant_token_cache,
-)
+if TYPE_CHECKING:
+    from lark_oapi.core.cache import ICache
+
 from openviking_cli.utils.config.parser_config import FeishuConfig
 
 FEISHU_AUTH_PROVIDER = "feishu"
@@ -173,6 +172,9 @@ class FeishuOAuthClient:
         tenant_token_cache: ICache | None = None,
     ):
         self._credentials = credentials
+        # Imported here to keep module import free of lark_oapi (slow to import).
+        from openviking.parse.accessors.feishu_token import resolve_feishu_tenant_token_cache
+
         self._tenant_token_cache = resolve_feishu_tenant_token_cache(tenant_token_cache)
         self._client = None
 

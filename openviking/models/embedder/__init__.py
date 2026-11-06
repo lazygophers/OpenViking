@@ -37,11 +37,6 @@ except ImportError:
     GeminiDenseEmbedder = None  # google-genai not installed
 from openviking.models.embedder.jina_embedders import JinaDenseEmbedder
 from openviking.models.embedder.local_embedders import LocalDenseEmbedder
-
-try:
-    from openviking.models.embedder.litellm_embedders import LiteLLMDenseEmbedder
-except ImportError:
-    LiteLLMDenseEmbedder = None  # litellm not installed
 from openviking.models.embedder.minimax_embedders import MinimaxDenseEmbedder
 from openviking.models.embedder.openai_embedders import OpenAIDenseEmbedder
 from openviking.models.embedder.retry_embedder import RetryEmbedder
@@ -94,3 +89,15 @@ __all__ = [
     "VikingDBSparseEmbedder",
     "VikingDBHybridEmbedder",
 ]
+
+
+def __getattr__(name):
+    # LiteLLM pulls in a heavy dependency tree; import it only when used.
+    # Keeps the historical "None when litellm is not installed" semantics.
+    if name == "LiteLLMDenseEmbedder":
+        try:
+            from openviking.models.embedder.litellm_embedders import LiteLLMDenseEmbedder
+        except ImportError:
+            return None  # litellm not installed
+        return LiteLLMDenseEmbedder
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

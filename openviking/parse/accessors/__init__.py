@@ -9,7 +9,6 @@ This module provides the two-layer architecture for resource processing:
 """
 
 from .base import DataAccessor, LocalResource
-from .feishu_accessor import FeishuAccessor
 from .git_accessor import GitAccessor
 from .http_accessor import HTTPAccessor
 from .local_accessor import LocalAccessor
@@ -37,3 +36,12 @@ __all__ = [
     # Helpers
     "discover_feed_hint",
 ]
+
+
+def __getattr__(name):
+    # feishu_accessor pulls in lark_oapi, which is slow to import; defer until used.
+    if name == "FeishuAccessor":
+        from .feishu_accessor import FeishuAccessor
+
+        return FeishuAccessor
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
