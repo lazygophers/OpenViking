@@ -6,7 +6,12 @@ import sys
 
 import pytest
 
-from openviking.config.config_file import preview_config_file, read_config_file, save_config_file
+from openviking.config.config_file import (
+    MASK,
+    preview_config_file,
+    read_config_file,
+    save_config_file,
+)
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfigSingleton
 
 
@@ -56,7 +61,7 @@ def test_stale_revision_readonly_invalid_and_non_model_writes_leave_file_unchang
     original = path.read_bytes()
     for settings, version in [
         ({"vlm": {"timeout": 30}}, "stale"),
-        ({"storage": {}}, revision),
+        ({"bogus": {}}, revision),
         ({"vlm": {"timeout": "invalid"}}, revision),
         ({"vlm": None}, revision),
     ]:
@@ -95,7 +100,7 @@ def test_embedding_credentials_display_parent_fallbacks(config_file):
     path.write_text(json.dumps(raw))
     binding = read_config_file()["models"]["embedding"]["config"]["dense"]["credentials"][0]
     assert binding["model"] == "text-embedding-3-small"
-    assert binding["api_key"] == "dummy-review-key"
+    assert binding["api_key"] == MASK
 
 
 @pytest.mark.parametrize("kind", ["vlm", "embedding"])
@@ -116,7 +121,7 @@ def test_cleared_legacy_binding_fields_do_not_return(config_file, kind):
     current_section = current if kind == "vlm" else current["dense"]
     assert not current_section["credentials"][0].get("api_base")
     assert not current_section["credentials"][0].get("extra_headers")
-    assert current_section["credentials"][0]["api_key"] == "dummy-review-key"
+    assert current_section["credentials"][0]["api_key"] == MASK
 
 
 def test_partial_credentials_preserve_inherited_fields(config_file):
@@ -127,7 +132,7 @@ def test_partial_credentials_preserve_inherited_fields(config_file):
     _save_form({"vlm": {"credentials": [{"model": "gpt-4o-mini"}]}}, result["revision"])
     current = read_config_file()["models"]["vlm"]["config"]["credentials"][0]
     assert current["api_base"] == "https://example.com/v1"
-    assert current["api_key"] == "dummy-review-key"
+    assert current["api_key"] == MASK
     assert current["extra_headers"] == {"X-Keep": "yes"}
 
 
@@ -198,7 +203,7 @@ def test_provider_switch_does_not_reuse_legacy_headers_or_endpoint(config_file):
     )
     _save_form({"vlm": config}, result["revision"])
     binding = read_config_file()["models"]["vlm"]["config"]["credentials"][0]
-    assert binding["provider"] == "openai" and binding["api_key"] == "new-key"
+    assert binding["provider"] == "openai" and binding["api_key"] == MASK
     assert not binding.get("api_base") and not binding.get("extra_headers")
 
 
@@ -240,7 +245,7 @@ def test_partial_embedding_credentials_preserve_legacy_backend(config_file, null
     )
     current = read_config_file()["models"]["embedding"]["config"]["dense"]
     assert current["credentials"][0]["provider"] == "openai"
-    assert current["credentials"][0]["api_key"] == "rotated"
+    assert current["credentials"][0]["api_key"] == MASK
 
 
 def test_full_file_draft_preserves_other_sections_and_does_not_publish(config_file):
@@ -260,12 +265,18 @@ def test_full_file_draft_preserves_other_sections_and_does_not_publish(config_fi
     preview = preview_config_file(text, {"vlm": {"timeout": 48}})
     assert path.read_bytes() == before
     draft = json.loads(preview["content"])
+    raw["server"]["root_api_key"] = MASK
     assert draft["server"] == raw["server"]
     assert draft["storage"] == raw["storage"]
+    # A newly typed secret is not stored yet, so the draft echoes it back readable.
     assert draft["query_planner"] == raw["query_planner"]
     assert draft["vlm"]["timeout"] == 48
     save_config_file(preview["content"], revision)
-    assert path.read_text() == preview["content"]
+    # The stored secret comes back from the masked draft untouched.
+    saved = json.loads(path.read_text())
+    assert saved["vlm"]["timeout"] == 48
+    assert saved["vlm"]["api_key"] == "dummy-review-key"
+    assert saved["server"] == {**raw["server"], "root_api_key": "dummy-review-key"}
     assert path.with_name(path.name + ".studio.bak").read_bytes() == before
     assert read_config_file()["restart_required"]
     assert OpenVikingConfigSingleton.get_instance().vlm.timeout != 48
@@ -411,9 +422,8 @@ def test_file_mode_preserves_bom_and_formatting(config_file):
     content = "\ufeff" + json.dumps(raw, indent=4) + "\r\n"
     path.write_bytes(content.encode())
     loaded = read_config_file()
-    assert loaded["content"] == content
-    assert preview_config_file(content)["content"] == content
-    save_config_file(content, loaded["revision"])
+    assert loaded["content"] != content  # secrets are masked and normalized for display
+    save_config_file(loaded["content"], loaded["revision"])
     assert path.read_bytes() == content.encode()
 
 
@@ -439,9 +449,10 @@ def test_literal_legacy_backup_bindings_remain_distinct(config_file):
     model = preview_config_file(content)["models"]["vlm"]["config"]
     model["timeout"] = 42
     draft = preview_config_file(content, {"vlm": model})
+    save_config_file(draft["content"], read_config_file()["revision"])
     from openviking.config.config_file import _validate
 
-    runtime = _validate(draft["content"])
+    runtime = _validate(path.read_text())
     assert [binding.api_key for binding in runtime.vlm.credentials] == [
         "dummy-review-key",
         "backup-key",
@@ -466,10 +477,74 @@ def test_windows_environment_references_remain_file_only(config_file, monkeypatc
     with pytest.raises(ValueError, match="requires file editing"):
         preview_config_file(content, {"vlm": {"timeout": 42}})
     edited = content.replace('"gpt-4o"', '"gpt-4o-mini"')
-    assert preview_config_file(edited)["content"] == edited
+    shown = json.loads(preview_config_file(edited)["content"])
+    raw["rerank"]["api_key"] = MASK
+    assert shown["rerank"] == raw["rerank"]
     save_config_file(edited, loaded["revision"])
     assert path.read_bytes() == edited.encode()
     runtime = OpenVikingConfigSingleton._load_from_file(str(path))
     assert runtime.vlm.credentials[0].api_key == (
         "%STUDIO_WINDOWS_KEY%" if "\\u0025" in content else "secret-from-windows-env"
+    )
+
+
+def test_secrets_are_masked_on_read_and_kept_on_masked_save(config_file):
+    path, raw = config_file
+    loaded = read_config_file()
+    content = json.loads(loaded["content"])
+    assert content["vlm"]["api_key"] == MASK
+    assert content["rerank"]["api_key"] == MASK
+    assert loaded["models"]["vlm"]["config"]["credentials"][0]["api_key"] == MASK
+    # Saving the masked view back must not change a single byte on disk.
+    save_config_file(loaded["content"], loaded["revision"])
+    assert path.read_text() == json.dumps(raw)
+
+
+def test_masked_and_empty_form_secrets_keep_stored_values(config_file):
+    path, raw = config_file
+    masked = json.loads(json.dumps(raw))
+    masked["vlm"]["api_key"] = MASK
+    masked["rerank"]["api_key"] = ""
+    draft = preview_config_file(json.dumps(masked), {"vlm": {"api_key": MASK}})
+    save_config_file(draft["content"], read_config_file()["revision"])
+    stored = json.loads(path.read_text())
+    assert stored["vlm"]["api_key"] == "dummy-review-key"
+    assert stored["rerank"]["api_key"] == "dummy-review-key"
+
+
+def test_form_edits_cover_non_model_sections_and_mask_secrets(config_file):
+    path, raw = config_file
+    loaded = read_config_file()
+    draft = preview_config_file(loaded["content"], {"server": {"port": 1934}})
+    result = json.loads(draft["content"])
+    assert result["server"]["port"] == 1934
+    assert result["vlm"]["api_key"] == MASK
+    assert draft["dangerous_changes"] == ["server.port"]
+    save_config_file(draft["content"], loaded["revision"])
+    saved = json.loads(path.read_text())
+    assert saved["server"]["port"] == 1934
+    # The masked secret survived the form round-trip.
+    assert saved["vlm"]["api_key"] == "dummy-review-key"
+
+
+def test_preview_reports_changed_and_dangerous_fields(config_file):
+    _, raw = config_file
+    raw["server"] = {"port": 1934, "root_api_key": "dummy-review-key"}
+    raw["storage"]["workspace"] = "/tmp/new-workspace"
+    raw["vlm"]["model"] = "gpt-4o-mini"
+    preview = preview_config_file(json.dumps(raw))
+    assert preview["changed_sections"] == ["server", "storage", "vlm"]
+    assert sorted(preview["dangerous_changes"]) == [
+        "server.port",
+        "server.root_api_key",
+        "storage.workspace",
+    ]
+
+
+def test_read_exposes_config_schema_with_secret_markers(config_file):
+    schema = read_config_file()["schema"]
+    assert schema["properties"]["server"]["properties"]["port"]["type"] == "integer"
+    assert (
+        schema["properties"]["server"]["properties"]["root_api_key"]["format"]
+        == "password"
     )

@@ -7,7 +7,9 @@ import re
 import stat
 import sys
 import tempfile
+import copy
 from contextlib import contextmanager
+from functools import lru_cache
 from pathlib import Path
 
 from openviking_cli.utils.config.embedding_config import EmbeddingCredential
@@ -25,6 +27,224 @@ _FORM_REFERENCE = re.compile(r"\$|%[^%]+%|\\u002[45]", re.IGNORECASE)
 
 def _form_readonly(content: str) -> bool:
     return bool(_FORM_REFERENCE.search(content))
+
+
+# Secrets are write-only: responses carry MASK, and MASK or "" on write keeps the stored value.
+MASK = "********"
+_SECRET_KEY = re.compile(
+    r"(^|_)(api_key|secret|secret_key|token|password|access_key|authorization|ak|sk)$", re.IGNORECASE
+)
+# Changing these needs an explicit confirmation in Studio.
+DANGEROUS_FIELDS = (
+    "server.port",
+    "server.host",
+    "server.root_api_key",
+    "storage.workspace",
+    "embedding.dense.dimension",
+)
+_EXTRA_SECTIONS = {"server", "bot", "parsers"}
+
+
+def _stored_secrets(node, found: set) -> None:
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if _SECRET_KEY.search(key) and isinstance(value, str) and value:
+                found.add(value)
+            _stored_secrets(value, found)
+    elif isinstance(node, list):
+        for item in node:
+            _stored_secrets(item, found)
+
+
+def _mask_view(value, stored: set):
+    """Mask only values that already exist in the stored file; new values stay readable."""
+    if isinstance(value, dict):
+        return {
+            key: MASK
+            if _SECRET_KEY.search(key)
+            and isinstance(item, str)
+            and item in stored
+            else _mask_view(item, stored)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_mask_view(item, stored) for item in value]
+    return value
+
+
+def _collect_secrets(node, key: str, found: list) -> None:
+    """Stored string values for a secret key, in document order."""
+    if isinstance(node, dict):
+        value = node.get(key)
+        if isinstance(value, str) and value:
+            found.append(value)
+        for child in node.values():
+            _collect_secrets(child, key, found)
+    elif isinstance(node, list):
+        for child in node:
+            _collect_secrets(child, key, found)
+
+
+def _restore_sections(new: dict, old: dict | None) -> bool:
+    """Restore secrets section by section so fallbacks stay inside their own section."""
+    old = old if isinstance(old, dict) else {}
+    changed = False
+    for key in new:
+        changed |= _restore(new[key], old.get(key), old.get(key), {})
+    return changed
+
+
+def _restore(new, old, root=None, pool=None) -> bool:
+    """Replace MASK/empty secrets in ``new`` with the stored value; return whether anything changed."""
+    changed = False
+    if isinstance(new, dict):
+        old = old if isinstance(old, dict) else {}
+        for key in list(new):
+            value = new[key]
+            if _SECRET_KEY.search(key) and isinstance(value, str) and value in (MASK, ""):
+                stored = old.get(key)
+                if not isinstance(stored, str) or not stored:
+                    # shortcut: without a path twin, consume this section's stored values in
+                    # document order so reordered bindings keep their secrets; upgrade if a
+                    # better matching rule is ever needed.
+                    if key not in pool:
+                        candidates: list = []
+                        if isinstance(root, dict):
+                            _collect_secrets(root, key, candidates)
+                        pool[key] = candidates
+                    if pool[key]:
+                        stored = pool[key].pop(0)
+                if isinstance(stored, str) and stored:
+                    new[key] = stored
+                    changed = True
+                elif value == MASK:
+                    # A masked secret with no stored twin at all is dropped so inheritance
+                    # fills it; "" stays and clears the field.
+                    del new[key]
+                    changed = True
+            else:
+                changed |= _restore(value, old.get(key), root, pool)
+    elif isinstance(new, list):
+        old = old if isinstance(old, list) else []
+        for index, item in enumerate(new):
+            changed |= _restore(item, old[index] if index < len(old) else None, root, pool)
+    return changed
+
+
+def _try_parse(content: str) -> dict | None:
+    try:
+        return _parse(content)
+    except ValueError:
+        return None
+
+
+def _dump(raw: dict) -> str:
+    return json.dumps(raw, ensure_ascii=False, indent=2) + "\n"
+
+
+def _mask_tree(new, old, root=None, pool=None) -> bool:
+    """Mask draft values that match a stored secret so responses never echo them."""
+    if pool is None:
+        pool = {}
+    changed = False
+    if isinstance(new, dict):
+        old = old if isinstance(old, dict) else {}
+        for key, value in new.items():
+            if (
+                _SECRET_KEY.search(key)
+                and isinstance(value, str)
+                and value
+                and value != MASK
+                and not _FORM_REFERENCE.search(value)
+            ):
+                stored = old.get(key)
+                if isinstance(stored, str) and stored == value:
+                    new[key] = MASK
+                    changed = True
+                else:
+                    if key not in pool:
+                        candidates: list = []
+                        if isinstance(root, dict):
+                            _collect_secrets(root, key, candidates)
+                        pool[key] = candidates
+                    if value in pool[key]:
+                        pool[key].remove(value)
+                        new[key] = MASK
+                        changed = True
+            else:
+                changed |= _mask_tree(value, old.get(key), root, pool)
+    elif isinstance(new, list):
+        old = old if isinstance(old, list) else []
+        for index, item in enumerate(new):
+            changed |= _mask_tree(item, old[index] if index < len(old) else None, root, pool)
+    return changed
+
+
+def _masked_text(content: str, current: dict | None) -> str:
+    raw = _try_parse(content)
+    if raw is None:
+        return content
+    masked = copy.deepcopy(raw)
+    if not _mask_tree(masked, current):
+        return content
+    return _dump(masked)
+
+
+def _masked_view(content: str, current: dict | None):
+    config = _validate(content)
+    stored: set = set()
+    if isinstance(current, dict):
+        _stored_secrets(current, stored)
+    return _mask_view(_model_view(content, config), stored)
+
+
+def _lookup(raw: dict | None, path: str):
+    for key in path.split("."):
+        raw = raw.get(key) if isinstance(raw, dict) else None
+    return raw
+
+
+def _changes(old: dict | None, new: dict | None) -> dict:
+    if old is None or new is None:
+        return {"changed_sections": [], "dangerous_changes": []}
+    return {
+        "changed_sections": sorted(k for k in old.keys() | new.keys() if old.get(k) != new.get(k)),
+        "dangerous_changes": [
+            path for path in DANGEROUS_FIELDS if _lookup(old, path) != _lookup(new, path)
+        ],
+    }
+
+
+def _mark_secrets(node) -> None:
+    if isinstance(node, dict):
+        for key, prop in (node.get("properties") or {}).items():
+            if _SECRET_KEY.search(key) and isinstance(prop, dict):
+                prop["format"] = "password"
+        for child in node.values():
+            _mark_secrets(child)
+    elif isinstance(node, list):
+        for child in node:
+            _mark_secrets(child)
+
+
+@lru_cache(maxsize=1)
+def config_schema() -> dict:
+    """JSON schema of the whole ov.conf, including the server section."""
+    from openviking.server.config import ServerConfig
+
+    schema = OpenVikingConfig.model_json_schema()
+    server = ServerConfig.model_json_schema(ref_template="#/$defs/server__{model}")
+    schema["$defs"].update({f"server__{k}": v for k, v in server.pop("$defs", {}).items()})
+    schema["properties"]["server"] = server
+    _mark_secrets(schema)
+    return schema
+
+
+def _current_raw() -> dict | None:
+    try:
+        return _try_parse(_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
 
 
 def _provider_source(original: dict, provider: str | None) -> dict:
@@ -149,19 +369,27 @@ def preview_config_file(
     content: str, settings: dict | None = None, server_overrides: dict | None = None
 ) -> dict:
     """Validate a draft and project its form fields without writing or publishing it."""
+    current = _current_raw()
+    raw = _try_parse(content)
+    rewrite = raw is not None and _restore_sections(raw, current)
     if settings:
         if _form_readonly(content):
             raise ValueError("Configuration with environment references requires file editing")
-        raw = _parse(content)
+        if raw is None:
+            raise ValueError("ov.conf must contain a JSON object")
+        _restore_sections(settings, current)
         _apply_model_changes(raw, settings)
-        content = json.dumps(raw, ensure_ascii=False, indent=2) + "\n"
-        if _form_readonly(content):
+        rewrite = True
+    if rewrite:
+        content = _dump(raw)
+        if settings and _form_readonly(content):
             raise ValueError("Environment references must be entered through the file editor")
     config = _validate(content, server_overrides)
     return {
-        "content": content,
-        "models": _model_view(content, config),
+        "content": _masked_text(content, current),
+        "models": _masked_view(content, current),
         "form_readonly": _form_readonly(content),
+        **_changes(current, raw),
     }
 
 
@@ -170,9 +398,11 @@ def read_config_file(server_overrides: dict | None = None) -> dict:
     data, content, config = _read(path, server_overrides)
     active = OpenVikingConfigSingleton.get_instance()
     startup_revision = OpenVikingConfigSingleton.get_config_file_revision()
+    current = _try_parse(content)
     return {
-        "content": content,
-        "models": _model_view(content, config),
+        "content": _masked_text(content, current),
+        "models": _masked_view(content, current),
+        "schema": config_schema(),
         "form_readonly": _form_readonly(content),
         "revision": _revision(data),
         "file_path": str(path),
@@ -273,13 +503,16 @@ def _atomic_write(path: Path, data: bytes, mode: int) -> None:
 
 
 def _apply_model_changes(raw: dict, settings: dict) -> None:
-    if not settings or set(settings) - set(FORM_MODEL_KINDS):
-        raise ValueError("Only model sections can be edited through the form")
+    if not settings or set(settings) - set(OpenVikingConfig.model_fields) - _EXTRA_SECTIONS:
+        raise ValueError("Unknown configuration section")
     for kind, value in settings.items():
-        if isinstance(value, dict):
-            raw[kind] = _merge_model(raw.get(kind) or {}, value, kind)
-        else:
-            raise ValueError("Model configuration must be an object")
+        if not isinstance(value, dict):
+            raise ValueError("Configuration section must be an object")
+        raw[kind] = (
+            _merge_model(raw.get(kind) or {}, value, kind)
+            if kind in FORM_MODEL_KINDS
+            else _merge(raw.get(kind) or {}, value)
+        )
 
 
 @contextmanager
@@ -302,12 +535,18 @@ def save_config_file(content: str, revision: str, server_overrides: dict | None 
     """Save one startup-file revision; never update the running configuration."""
     path = _path()
     with _config_file_lock(path):
-        data, _, _ = _read(path, server_overrides)
+        data, current, _ = _read(path, server_overrides)
         if not revision or revision != _revision(data):
             raise ValueError("ov.conf changed; reload before saving")
         mode = stat.S_IMODE(path.stat().st_mode)
         if not mode & 0o222 or not os.access(path, os.W_OK):
             raise ValueError("ov.conf is read-only")
+        if content == _masked_text(current, _try_parse(current)):
+            content = current
+        elif (raw := _try_parse(content)) is not None and _restore_sections(
+            raw, _try_parse(current)
+        ):
+            content = _dump(raw)
         _validate(content, server_overrides)
         if path.read_bytes() != data:
             raise ValueError("ov.conf changed; reload before saving")

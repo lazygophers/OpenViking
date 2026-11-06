@@ -967,7 +967,7 @@ const workspace = {
       validateFailed: 'Configuration validation failed.',
       validating: 'Validating...',
       fileScope:
-        'Both editors share one configuration draft. Form edits cover VLM and Embedding; the file editor covers the full configuration as standard JSON. Web Studio does not support environment variable configuration. If your configuration uses environment variables, maintain ov.conf directly on the server. Saving updates ov.conf and requires a server restart. It does not restart the service or update runtime overrides.',
+        'Both editors share one configuration draft. Form edits cover every configuration section; the file editor edits the raw JSON. Web Studio does not support environment variable configuration. If your configuration uses environment variables, maintain ov.conf directly on the server. Saving updates ov.conf and requires a server restart. It does not restart the service or update runtime overrides.',
       invalidJsonObject: 'Enter a valid JSON object',
       copyModelId: 'Copy model ID',
       copied: 'Model ID copied',
@@ -1075,6 +1075,28 @@ const workspace = {
       dismiss: 'Cancel',
       apply: 'Confirm changes',
       confirmRemove: 'Remove this model configuration?',
+      schemaSections: 'Configuration sections',
+      schemaHint:
+        'Every ov.conf section is editable below. A ******** field keeps its stored secret unless you enter a new value.',
+      secretKeepHint: 'Leave blank to keep the stored value.',
+      schemaUnset: 'Unset',
+      dangerousTitle: 'Confirm dangerous changes',
+      dangerousConfirm: 'Save anyway',
+      dangerousGeneric:
+        'Changing this takes effect for running services after the next restart.',
+      'dangerous.server.port':
+        'Studio and the bot lose connection until they are updated to the new port.',
+      'dangerous.server.host':
+        'Studio and the bot lose connection until they target the new host.',
+      'dangerous.server.root_api_key':
+        'Your current session is signed out after restart.',
+      'dangerous.storage.workspace':
+        'The server will use a different data root after restart.',
+      'dangerous.embedding.dense.dimension':
+        'The existing vector index no longer matches new embeddings.',
+      ingestRestartHint:
+        'The ingest section changed. Restart the separate ov ingest process as well.',
+
       vlmType: 'VLM',
       embeddingType: 'Embedding',
       loading: 'Loading model settings...',
