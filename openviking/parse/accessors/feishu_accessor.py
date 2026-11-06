@@ -19,10 +19,8 @@ import shutil
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, NoReturn, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, Dict, List, NoReturn, Optional, Tuple, Union
 from urllib.parse import parse_qs, unquote, urlparse, urlunparse
-
-from lark_oapi.core.cache import ICache
 
 from openviking.parse.base import format_table_to_markdown
 from openviking.parse.feishu_import import FeishuImportPlan, recursive_wiki
@@ -36,6 +34,9 @@ from .feishu_session import FeishuAccessContext, FeishuApiSession
 from .mime_types import get_preferred_extension
 
 logger = get_logger(__name__)
+
+if TYPE_CHECKING:
+    from lark_oapi.core.cache import ICache
 
 _FEISHU_IMAGE_RE = re.compile(r"!\[([^\]]*)\]\(feishu://image/([^)]+)\)")
 _FEISHU_DOCUMENT_FORBIDDEN = 1770032
@@ -401,7 +402,7 @@ class FeishuAccessor(DataAccessor):
         self,
         session: Optional[FeishuApiSession] = None,
         *,
-        tenant_token_cache: Optional[ICache] = None,
+        tenant_token_cache: Optional["ICache"] = None,
     ):
         """Initialize a shared selector or a request-scoped worker."""
         self._session = session

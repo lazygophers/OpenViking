@@ -9,14 +9,30 @@ Uses litellm to provide a unified embedding interface across many providers
 import os
 from typing import Any, Dict, List, Optional
 
-import litellm
-
 from openviking.models.embedder.base import DenseEmbedderBase, EmbedResult
 from openviking.models.model_error import model_error_boundary
 from openviking.telemetry import get_current_telemetry
 from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
+
+
+def _ensure_litellm() -> None:
+    """Import litellm on first use; module import stays cheap at startup.
+
+    An existing global (e.g. patched by tests) is kept.
+    """
+    if "litellm" not in globals():
+        import litellm as _litellm
+
+        globals()["litellm"] = _litellm
+
+
+def __getattr__(name):
+    if name == "litellm":
+        _ensure_litellm()
+        return globals()["litellm"]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 class LiteLLMDenseEmbedder(DenseEmbedderBase):
@@ -185,6 +201,7 @@ class LiteLLMDenseEmbedder(DenseEmbedderBase):
         def _call() -> EmbedResult:
             kwargs = self._build_kwargs(is_query=is_query)
             kwargs["input"] = [text]
+            _ensure_litellm()
             response = litellm.embedding(**kwargs)
             self._update_telemetry_token_usage(response)
             vector = response.data[0]["embedding"]
@@ -206,6 +223,7 @@ class LiteLLMDenseEmbedder(DenseEmbedderBase):
         async def _call() -> EmbedResult:
             kwargs = self._build_kwargs(is_query=is_query)
             kwargs["input"] = [text]
+            _ensure_litellm()
             response = await litellm.aembedding(**kwargs)
             self._update_telemetry_token_usage(response)
             vector = response.data[0]["embedding"]
