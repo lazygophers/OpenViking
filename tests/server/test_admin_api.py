@@ -459,7 +459,11 @@ async def test_studio_full_configuration_preview_and_save_are_root_only(
         url, params={"source": "file"}, headers=root_headers()
     )
     result = loaded.json()["result"]
-    assert result["content"] == before.decode()
+    shown = json.loads(result["content"])
+    if cli_host:
+        assert shown["server"]["root_api_key"] == "********"
+    else:
+        assert shown["server"]["port"] == server["port"]
     content = json.dumps({"server": {**server, "port": 1934}, "storage": {"workspace": "/tmp/new"}})
     preview_params = {"source": "file", "dry_run": True}
     denied = await lightweight_admin_client.patch(
@@ -471,7 +475,10 @@ async def test_studio_full_configuration_preview_and_save_are_root_only(
     )
     assert preview.status_code == 200, preview.text
     assert preview.headers["cache-control"] == "no-store"
-    assert preview.json()["result"]["content"] == content
+    assert sorted(preview.json()["result"]["dangerous_changes"]) == [
+        "server.port",
+        "storage.workspace",
+    ]
     assert path.read_bytes() == before
     assert not path.with_name(path.name + ".studio.bak").exists()
     for params in ({"dry_run": True}, preview_params):
@@ -4648,3 +4655,55 @@ async def test_user_point_read_sees_peer_process_writes_without_a_list(
         assert rerole.json()["result"] == {"user_id": "bob", "role": "admin"}
     finally:
         await writer.close()
+
+
+async def test_studio_file_configuration_masks_secrets_and_flags_dangerous_changes(
+    lightweight_admin_client,
+    template_account,
+    tmp_path,
+    monkeypatch,
+):
+    from openviking_cli.utils.config.open_viking_config import OpenVikingConfigSingleton
+
+    _, admin_headers = template_account
+    path = tmp_path / "ov.conf"
+    path.write_text(
+        json.dumps(
+            {
+                "vlm": {"provider": "openai", "model": "gpt-4o", "api_key": "vlm-secret"},
+                "server": {"port": 1933, "root_api_key": ROOT_KEY},
+            }
+        )
+    )
+    monkeypatch.setattr(OpenVikingConfigSingleton, "_config_file", path)
+    url = "/api/v1/admin/configuration"
+    result = (
+        await lightweight_admin_client.get(url, params={"source": "file"}, headers=root_headers())
+    ).json()["result"]
+    content = json.loads(result["content"])
+    assert content["vlm"]["api_key"] == "********"
+    assert content["server"]["root_api_key"] == "********"
+    assert result["models"]["vlm"]["config"]["credentials"][0]["api_key"] == "********"
+    assert "vlm-secret" not in result["content"]
+    assert result["schema"]["properties"]["server"]["properties"]["port"]["type"] == "integer"
+    assert "dangerous_changes" not in result
+    content["server"]["port"] = 1934
+    preview = await lightweight_admin_client.patch(
+        url,
+        params={"source": "file", "dry_run": True},
+        headers=root_headers(),
+        json={"content": json.dumps(content)},
+    )
+    assert preview.json()["result"]["dangerous_changes"] == ["server.port"]
+    # A masked round-trip must keep both secrets on disk.
+    saved = await lightweight_admin_client.patch(
+        url,
+        params={"source": "file"},
+        headers=root_headers(),
+        json={"revision": result["revision"], "content": json.dumps(content)},
+    )
+    assert saved.status_code == 200, saved.text
+    persisted = json.loads(path.read_text())
+    assert persisted["vlm"]["api_key"] == "vlm-secret"
+    assert persisted["server"]["root_api_key"] == ROOT_KEY
+    assert persisted["server"]["port"] == 1934

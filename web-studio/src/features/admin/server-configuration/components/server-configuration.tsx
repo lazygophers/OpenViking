@@ -8,12 +8,17 @@ import {
   bindingFields,
   providers,
 } from '#/features/admin/server-configuration/components/model-fields'
+import {
+  SchemaSections,
+  buildSettings,
+} from '#/features/admin/server-configuration/components/schema-form'
 import { useAppConnection } from '#/features/connection/hooks/use-app-connection'
 import { useStudioService } from '#/features/connection/hooks/use-studio-service'
 import type {
   ConfigFileConfiguration,
   ConfigFileDraft,
   ModelConfig,
+  SectionChanges,
 } from '#/features/admin/server-configuration/lib/config-file-api'
 import {
   createConfigFileApi,
@@ -448,7 +453,12 @@ export function ServerConfigurationEditor() {
     index: number
   } | null>(null)
   const [saved, setSaved] = React.useState(false)
+  const [schemaEdits, setSchemaEdits] = React.useState<SectionChanges>({})
+  const [danger, setDanger] = React.useState<{ restart: boolean } | null>(null)
+  const [ingestHint, setIngestHint] = React.useState(false)
   const restartAbort = React.useRef<AbortController | null>(null)
+  const schemaTimer = React.useRef<number | undefined>(undefined)
+  React.useEffect(() => () => window.clearTimeout(schemaTimer.current), [])
   React.useEffect(() => () => restartAbort.current?.abort(), [api])
   const restartMutation = useMutation({
     mutationFn: async (revision: string) => {
@@ -465,6 +475,7 @@ export function ServerConfigurationEditor() {
     onSuccess: (result) => {
       queryClient.setQueryData(queryKey, result)
       setSaved(false)
+      setIngestHint(false)
       if (result.restart?.rolled_back)
         toast.error(t('models.restartRolledBack'))
       else toast.success(t('models.restarted'))
@@ -476,6 +487,8 @@ export function ServerConfigurationEditor() {
       return api.save(content, (baseline ?? query.data)!.revision)
     },
     onSuccess: async (result, variables) => {
+      if (documentRef.current?.changed_sections?.includes('ingest'))
+        setIngestHint(true)
       queryClient.setQueryData<ConfigFileConfiguration>(queryKey, (previous) =>
         previous
           ? {
@@ -491,24 +504,29 @@ export function ServerConfigurationEditor() {
       setEditor(null)
       setBaseline(null)
       setSaved(true)
+      setSchemaEdits({})
       toast.success(t('models.saved'))
       if (variables.restart) restartMutation.mutate(result.revision)
     },
   })
   const document = draft ?? baseline ?? query.data
+  const documentRef = React.useRef(document)
+  documentRef.current = document
   const dirty =
     draft !== null && draft.content !== (baseline ?? query.data)?.content
   const preview = useMutation({
     mutationFn: ({
       content,
       changes,
+      settings,
     }: {
       content: string
       changes?: Partial<Record<EditableModelKind, ModelConfig>>
+      settings?: SectionChanges
       returnToForm?: boolean
     }) => {
       requireAccess()
-      return api.preview(content, changes)
+      return api.preview(content, { ...changes, ...settings })
     },
     onSuccess: (result, variables) => {
       setDraft(result)
@@ -579,6 +597,28 @@ export function ServerConfigurationEditor() {
       thinking:
         kind === 'vlm' && !settings ? config.thinking === true : undefined,
     })
+  }
+  function editSchemaSection(section: string, value: ModelConfig) {
+    if (pending || !document) return
+    setBaseline((previous) => previous ?? query.data ?? null)
+    mutation.reset()
+    preview.reset()
+    setSaved(false)
+    const next = { ...schemaEdits, [section]: value }
+    setSchemaEdits(next)
+    window.clearTimeout(schemaTimer.current)
+    schemaTimer.current = window.setTimeout(() => {
+      preview.mutate({
+        content: documentRef.current?.content ?? '',
+        settings: buildSettings(next),
+      })
+    }, 300)
+  }
+  function requestSave(restart: boolean) {
+    if (!document || pending || invalidJson || query.data?.writable === false)
+      return
+    if (document.dangerous_changes?.length) setDanger({ restart })
+    else mutation.mutate({ content: document.content, restart })
   }
   function dismissEditor() {
     setEditor(null)
@@ -724,10 +764,12 @@ export function ServerConfigurationEditor() {
               disabled={pending || query.isFetching || dirty}
               onClick={() => {
                 setSaved(false)
+                setIngestHint(false)
                 mutation.reset()
                 preview.reset()
                 setDraft(null)
                 setBaseline(null)
+                setSchemaEdits({})
                 void query.refetch()
               }}
             >
@@ -1005,6 +1047,20 @@ export function ServerConfigurationEditor() {
                 </section>
               )
             })}
+            {document?.form_readonly ? null : (
+              <div aria-label={t('models.schemaSections')}>
+                <p className="text-sm text-muted-foreground">
+                  {t('models.schemaHint')}
+                </p>
+                <SchemaSections
+                  schema={document?.schema}
+                  content={document?.content ?? '{}'}
+                  edits={schemaEdits}
+                  disabled={pending || query.data?.writable === false}
+                  onChange={editSchemaSection}
+                />
+              </div>
+            )}
           </TabsContent>
         </Tabs>
         {dirty && (
@@ -1022,6 +1078,8 @@ export function ServerConfigurationEditor() {
                   preview.reset()
                   mutation.reset()
                   setSaved(false)
+                  setIngestHint(false)
+                  setSchemaEdits({})
                 }}
               >
                 <Undo2Icon />
@@ -1033,9 +1091,7 @@ export function ServerConfigurationEditor() {
                 disabled={
                   pending || invalidJson || query.data?.writable === false
                 }
-                onClick={() =>
-                  document && mutation.mutate({ content: document.content })
-                }
+                onClick={() => requestSave(false)}
               >
                 <SaveIcon />
                 {t(
@@ -1053,13 +1109,7 @@ export function ServerConfigurationEditor() {
                   disabled={
                     pending || invalidJson || query.data.writable === false
                   }
-                  onClick={() =>
-                    document &&
-                    mutation.mutate({
-                      content: document.content,
-                      restart: true,
-                    })
-                  }
+                  onClick={() => requestSave(true)}
                 >
                   {t('models.saveAndRestart')}
                 </Button>
@@ -1288,6 +1338,58 @@ export function ServerConfigurationEditor() {
               </DialogFooter>
             </form>
           )}
+        </DialogContent>
+      </Dialog>
+      {ingestHint && (
+        <p role="status" className="text-amber-700 dark:text-amber-300">
+          {t('models.ingestRestartHint')}
+        </p>
+      )}
+      <Dialog
+        open={Boolean(danger)}
+        onOpenChange={(isOpen) => {
+          if (!isOpen && !pending) setDanger(null)
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t('models.dangerousTitle')}</DialogTitle>
+          </DialogHeader>
+          <ul className="grid gap-2 text-sm">
+            {(document?.dangerous_changes ?? []).map((field) => (
+              <li key={field} className="break-all">
+                <span className="font-mono">{field}</span>
+                <span className="block text-muted-foreground">
+                  {t(`models.dangerous.${field}`, {
+                    defaultValue: t('models.dangerousGeneric'),
+                  })}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={pending}
+              onClick={() => setDanger(null)}
+            >
+              {t('models.dismiss')}
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={pending}
+              onClick={() => {
+                if (!document) return
+                setDanger(null)
+                mutation.mutate({
+                  content: document.content,
+                  restart: danger?.restart,
+                })
+              }}
+            >
+              {t('models.dangerousConfirm')}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
       <Dialog

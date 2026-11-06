@@ -10,6 +10,7 @@ export const modelKinds = ['vlm', 'embedding'] as const
 export type ModelKind = (typeof modelKinds)[number]
 export type ModelConfig = Record<string, unknown>
 export type ModelChanges = Partial<Record<ModelKind, ModelConfig>>
+export type SectionChanges = Record<string, ModelConfig>
 export type ModelEntry = {
   config: ModelConfig
 }
@@ -17,6 +18,9 @@ export type ConfigFileDraft = {
   content: string
   form_readonly?: boolean
   models: Record<ModelKind, ModelEntry>
+  schema?: Record<string, unknown>
+  changed_sections?: string[]
+  dangerous_changes?: string[]
 }
 export type ConfigFileConfiguration = ConfigFileDraft & {
   revision: string
@@ -189,7 +193,7 @@ export function createConfigFileApi(
         throw new Error(i18n.t('studio:errors.modelResponseUnavailable'))
       return { ...result, models: models as ConfigFileConfiguration['models'] }
     },
-    preview: (content: string, changes: ModelChanges = {}) =>
+    preview: (content: string, changes: ModelChanges & SectionChanges = {}) =>
       getOvResult<ConfigFileDraft>(
         client.patch({
           url,

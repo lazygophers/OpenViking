@@ -927,7 +927,7 @@ const workspace = {
       validateFailed: '配置校验失败。',
       validating: '校验中...',
       fileScope:
-        '两种编辑模式共享同一份配置草稿。表单编辑提供 VLM 和 Embedding 常用字段，文件编辑支持完整的普通 JSON 配置。Web Studio 不提供环境变量配置支持；依赖环境变量时，请直接在服务器上维护 ov.conf。保存后需重启服务才能生效，不会自动重启或更新运行时覆盖配置。',
+        '两种编辑模式共享同一份配置草稿。表单编辑覆盖全部配置分区，文件编辑直接编辑原始 JSON。Web Studio 不提供环境变量配置支持；依赖环境变量时，请直接在服务器上维护 ov.conf。保存后需重启服务才能生效，不会自动重启或更新运行时覆盖配置。',
       invalidJsonObject: '请输入有效的 JSON 对象',
       copyModelId: '复制模型 ID',
       copied: '模型 ID 已复制',
@@ -1027,6 +1027,22 @@ const workspace = {
       dismiss: '取消',
       apply: '确认修改',
       confirmRemove: '删除此模型配置？',
+      schemaSections: '配置分区',
+      schemaHint:
+        '下方可编辑 ov.conf 的全部分区。显示为 ******** 的字段会保留原已存储的密钥，除非输入新值。',
+      secretKeepHint: '留空则保留已存储的值。',
+      schemaUnset: '未设置',
+      dangerousTitle: '确认危险变更',
+      dangerousConfirm: '仍然保存',
+      dangerousGeneric: '该变更将在下次重启后对运行中的服务生效。',
+      'dangerous.server.port':
+        'Studio 与 Bot 在更新到新端口前将无法连接服务器。',
+      'dangerous.server.host': 'Studio 与 Bot 在指向新地址前将无法连接服务器。',
+      'dangerous.server.root_api_key': '重启后当前会话将退出登录。',
+      'dangerous.storage.workspace': '重启后服务器将使用新的数据根目录。',
+      'dangerous.embedding.dense.dimension': '现有向量索引将无法匹配新的向量。',
+      ingestRestartHint: 'ingest 分区已变更，请同时重启独立的 ov ingest 进程。',
+
       vlmType: 'VLM',
       embeddingType: 'Embedding',
       loading: '正在读取服务端配置...',

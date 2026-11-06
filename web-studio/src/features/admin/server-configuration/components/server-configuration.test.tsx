@@ -174,6 +174,29 @@ const file = {
   storage: { workspace: '/server/data' },
 }
 const content = JSON.stringify(file, null, 2)
+const schema = {
+  $defs: {},
+  properties: {
+    server: {
+      type: 'object',
+      properties: {
+        port: { type: 'integer', description: 'Listen port' },
+        root_api_key: { type: 'string', format: 'password' },
+        auth_mode: { type: 'string', enum: ['api_key', 'dev', 'trusted'] },
+        profile_enabled: { type: 'boolean' },
+        oidc: {
+          type: 'object',
+          properties: { issuer: { type: 'string' } },
+        },
+        cors_origins: { type: 'array', items: { type: 'string' } },
+      },
+    },
+    ingest: {
+      type: 'object',
+      properties: { enabled: { type: 'boolean' } },
+    },
+  },
+}
 async function apply() {
   await act(async () => {
     fireEvent.click(screen.getByText('models.apply'))
@@ -184,13 +207,24 @@ function mount(
     overrides?: { cluster: string[]; account: string[] }
   } = data,
 ) {
-  state.get.mockResolvedValue({ ...structuredClone(payload), content })
+  state.get.mockResolvedValue({
+    ...structuredClone(payload),
+    content,
+    schema: structuredClone(schema),
+  })
   state.preview.mockImplementation(async (text: string, changes = {}) => {
-    const raw = { ...JSON.parse(text), ...changes }
+    const raw = JSON.parse(text)
+    for (const [key, value] of Object.entries(changes))
+      raw[key] = { ...raw[key], ...(value as Record<string, unknown>) }
     return {
       content: Object.keys(changes).length
         ? JSON.stringify(raw, null, 2)
         : text,
+      changed_sections: Object.keys(changes),
+      dangerous_changes:
+        (raw.server as Record<string, unknown>).port === 1934
+          ? ['server.port']
+          : [],
       models: Object.fromEntries(
         Object.entries(payload.models).map(([kind, entry]) => [
           kind,
@@ -722,6 +756,13 @@ it('shares form edits and whole-file edits across modes, preserving all other se
       .getAttribute('aria-selected'),
   ).toBe('true')
   fireEvent.click(screen.getByRole('button', { name: 'models.saveAll' }))
+  // A port change is dangerous: saving requires an explicit confirmation.
+  expect(await screen.findByText('models.dangerousTitle')).toBeTruthy()
+  fireEvent.click(
+    within(screen.getByRole('dialog')).getByRole('button', {
+      name: 'models.dangerousConfirm',
+    }),
+  )
   await waitFor(() => expect(state.save).toHaveBeenCalledWith(text, 'revision'))
   expect(state.save).toHaveBeenCalledTimes(1)
   expect(await screen.findByText('models.restartRequired')).toBeTruthy()
@@ -1327,4 +1368,68 @@ it('keeps model row controls clickable without starting a drag', async () => {
   expect(transfer.setDragImage).not.toHaveBeenCalled()
   fireEvent.click(model)
   expect(await screen.findByRole('dialog')).toBeTruthy()
+})
+
+it('renders schema sections beyond the model forms and keeps secrets masked', async () => {
+  mount()
+  await screen.findByText('model-a')
+  const port = screen.getByLabelText<HTMLInputElement>('port')
+  expect(port.value).toBe('1933')
+  expect(
+    screen.getByLabelText('root_api_key').getAttribute('placeholder'),
+  ).toBe('********')
+  expect(
+    screen.getByLabelText('issuer').closest('details')?.hasAttribute('open'),
+  ).toBe(false)
+  fireEvent.click(screen.getByText('server'))
+  expect(screen.getByLabelText<HTMLInputElement>('issuer').value).toBe('')
+  expect(screen.getAllByRole('region')).toHaveLength(2)
+  expect(state.save).not.toHaveBeenCalled()
+})
+
+it('previews schema edits and confirms dangerous changes before saving', async () => {
+  mount()
+  await screen.findByText('model-a')
+  const port = screen.getByLabelText('port')
+  fireEvent.change(port, { target: { value: '1934' } })
+  await waitFor(() => expect(state.preview).toHaveBeenCalled())
+  await waitFor(() =>
+    expect(
+      screen
+        .getByRole('button', { name: 'models.saveAll' })
+        .hasAttribute('disabled'),
+    ).toBe(false),
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'models.saveAll' }))
+  expect(await screen.findByText('models.dangerousTitle')).toBeTruthy()
+  expect(screen.getByText('models.dangerous.server.port')).toBeTruthy()
+  fireEvent.click(
+    within(screen.getByRole('dialog')).getByRole('button', {
+      name: 'models.dangerousConfirm',
+    }),
+  )
+  await waitFor(() => expect(state.save).toHaveBeenCalledTimes(1))
+  expect(JSON.parse(state.save.mock.calls[0][0]).server).toMatchObject({
+    port: 1934,
+    root_api_key: '${ROOT_KEY}',
+  })
+  expect(state.save.mock.calls[0][1]).toBe('revision')
+  expect(screen.queryByText('models.ingestRestartHint')).toBeNull()
+})
+
+it('notes that the separate ingest process needs its own restart after saving ingest changes', async () => {
+  mount()
+  await screen.findByText('model-a')
+  fireEvent.click(screen.getAllByRole('switch')[1])
+  await waitFor(() =>
+    expect(
+      screen
+        .getByRole('button', { name: 'models.saveAll' })
+        .hasAttribute('disabled'),
+    ).toBe(false),
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'models.saveAll' }))
+  await waitFor(() => expect(state.save).toHaveBeenCalledTimes(1))
+  expect(await screen.findByText('models.ingestRestartHint')).toBeTruthy()
+  expect(await screen.findByText('models.restartRequired')).toBeTruthy()
 })
