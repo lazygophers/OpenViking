@@ -28,7 +28,7 @@ from pathlib import PurePosixPath
 from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 from urllib.parse import quote
 
-from mcp.server.fastmcp import Context, FastMCP
+from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import (
     AudioContent,
@@ -258,11 +258,7 @@ class _IdentityASGIMiddleware:
 # MCP server tools (aligned with vikingbot/agent/tools/ov_file.py)
 # ---------------------------------------------------------------------------
 
-mcp = FastMCP(
-    "openviking",
-    transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
-    stateless_http=True,
-)
+mcp = MCPServer("openviking")
 
 # Each static profile describes the tool's most consequential supported mode.
 _READ_ONLY_TOOL_ANNOTATIONS = ToolAnnotations(
@@ -311,7 +307,7 @@ def _mcp_error_results(*, structured_output: bool = True):
     Apply this above ``@mcp.tool`` so the literal registration remains the
     authoritative tool list. Direct Python calls keep the existing return value.
     The registered MCP handler preserves business error codes and details and
-    converts failures to ``CallToolResult(isError=True)``.
+    converts failures to ``CallToolResult(is_error=True)``.
     """
 
     def decorator(func):
@@ -340,8 +336,8 @@ def _mcp_error_results(*, structured_output: bool = True):
                 }
             return CallToolResult(
                 content=[TextContent(type="text", text=message)],
-                structuredContent=structured if structured_output else None,
-                isError=True,
+                structured_content=structured if structured_output else None,
+                is_error=True,
             )
 
         # Keep the schema and metadata produced by the literal @mcp.tool
@@ -910,7 +906,7 @@ def _sniff_mcp_image_mime_type(data: bytes) -> Optional[str]:
 
 def _mcp_image_content(data: bytes, mime_type: str) -> ImageContent:
     encoded = base64.b64encode(data).decode("ascii")
-    return ImageContent(type="image", data=encoded, mimeType=mime_type)
+    return ImageContent(type="image", data=encoded, mime_type=mime_type)
 
 
 def _sniff_mcp_audio_mime_type(data: bytes, uri: str) -> Optional[str]:
@@ -931,7 +927,7 @@ def _sniff_mcp_audio_mime_type(data: bytes, uri: str) -> Optional[str]:
 
 def _mcp_audio_content(data: bytes, mime_type: str) -> AudioContent:
     encoded = base64.b64encode(data).decode("ascii")
-    return AudioContent(type="audio", data=encoded, mimeType=mime_type)
+    return AudioContent(type="audio", data=encoded, mime_type=mime_type)
 
 
 def _mcp_media_download_hint(uri: str) -> str:
@@ -2464,6 +2460,9 @@ def create_mcp_app() -> ASGIApp:
     IMPORTANT: call `mcp_lifespan()` inside the FastAPI lifespan BEFORE
     serving requests. The session manager task group must be initialized.
     """
-    starlette_app = mcp.streamable_http_app()
+    starlette_app = mcp.streamable_http_app(
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+        stateless_http=True,
+    )
     handler = starlette_app.routes[0].app
     return _IdentityASGIMiddleware(handler)
