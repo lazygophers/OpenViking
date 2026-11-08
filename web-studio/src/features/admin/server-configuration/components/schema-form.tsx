@@ -30,6 +30,19 @@ function resolveNode(schema: ConfigSchema, node: ConfigSchema): ConfigSchema {
   return union ? { ...node, ...resolveNode(schema, union) } : node
 }
 
+// $ref names a node resolves through ($ref / anyOf chains). A name repeating within
+// one render path means the schema is cyclic; recursion must stop there.
+function refChain(schema: ConfigSchema, node: ConfigSchema): string[] {
+  if (typeof node.$ref === 'string' && schema.$defs) {
+    const name = String(node.$ref.split('/').pop())
+    return [name, ...refChain(schema, schema.$defs[name] ?? {})]
+  }
+  const union = Array.isArray(node.anyOf)
+    ? node.anyOf.find((part: ConfigSchema) => part.type !== 'null')
+    : undefined
+  return union ? refChain(schema, union) : []
+}
+
 type FieldProps = {
   id: string
   name: string
@@ -39,6 +52,8 @@ type FieldProps = {
   disabled: boolean
   schema: ConfigSchema
   onChange: (value: unknown) => void
+  // $ref names resolved by ancestors on the current render path; a repeat marks a cyclic schema.
+  seen?: string[]
 }
 
 function Help({ text }: { text?: string }) {
@@ -147,9 +162,14 @@ function SchemaField({
   disabled,
   schema,
   onChange,
+  seen = [],
 }: FieldProps) {
   const { t } = useTranslation('settings')
-  const prop = resolveNode(schema, node)
+  const chain = refChain(schema, node)
+  // Cyclic $ref on the render path: degrade to the JSON editor instead of recursing forever.
+  const prop = chain.some((ref) => seen.includes(ref))
+    ? {}
+    : resolveNode(schema, node)
   const help =
     typeof prop.description === 'string' ? prop.description : undefined
   if (prop.type === 'object' && prop.properties) {
@@ -168,6 +188,7 @@ function SchemaField({
               stored={object(stored)[key]}
               disabled={disabled}
               schema={schema}
+              seen={[...seen, ...chain]}
               onChange={(next) => onChange({ ...current, [key]: next })}
             />
           ),
@@ -311,6 +332,7 @@ function SchemaSection({
   const value = mergeSection(raw[name], edit)
   const stored = object(raw[name])
   const prop = resolveNode(schema, node)
+  const chain = refChain(schema, node)
   const fields = Object.entries(
     (prop.properties ?? {}) as Record<string, ConfigSchema>,
   )
@@ -334,6 +356,7 @@ function SchemaSection({
               stored={stored[key]}
               disabled={disabled}
               schema={schema}
+              seen={chain}
               onChange={(next) => onChange({ ...value, [key]: next })}
             />
           ))
@@ -346,6 +369,7 @@ function SchemaSection({
             stored={stored}
             disabled={disabled}
             schema={schema}
+            seen={chain}
             onChange={(next) => onChange(object(next))}
           />
         )}
