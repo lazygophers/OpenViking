@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { SchemaSections } from '#/features/admin/server-configuration/components/schema-form'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('react-i18next', () => ({
@@ -74,5 +74,52 @@ describe('SchemaSections cyclic schema', () => {
     )
     expect(screen.getAllByText('leaf').length).toBe(2)
     expect(container.querySelectorAll('fieldset').length).toBe(1)
+  })
+})
+
+// Top-level ov.conf keys like default_user are scalar sections: the form used to
+// coerce them to `{}` and render the literal "[object Object]".
+describe('SchemaSections scalar sections', () => {
+  afterEach(cleanup)
+
+  const scalarSchema = {
+    properties: {
+      default_user: {
+        type: 'string',
+        description: 'Default user identifier',
+      },
+    },
+  }
+
+  it('renders the stored scalar value and the schema description', () => {
+    render(
+      <SchemaSections
+        schema={scalarSchema}
+        content='{"default_user":"alice"}'
+        edits={{}}
+        disabled={false}
+        onChange={vi.fn()}
+      />,
+    )
+    const input = screen.getByLabelText<HTMLInputElement>('default_user')
+    expect(input.value).toBe('alice')
+    expect(screen.getAllByText('Default user identifier').length).toBeGreaterThan(0)
+  })
+
+  it('emits a scalar replacement when a scalar section is edited', () => {
+    const onChange = vi.fn()
+    render(
+      <SchemaSections
+        schema={scalarSchema}
+        content='{"default_user":"alice"}'
+        edits={{}}
+        disabled={false}
+        onChange={onChange}
+      />,
+    )
+    fireEvent.change(screen.getByLabelText('default_user'), {
+      target: { value: 'bob' },
+    })
+    expect(onChange).toHaveBeenCalledWith('default_user', 'bob')
   })
 })

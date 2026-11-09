@@ -305,11 +305,22 @@ function SchemaField({
   )
 }
 
-function mergeSection(
-  raw: unknown,
-  edit: ModelConfig | undefined,
-): ModelConfig {
-  return { ...object(raw), ...(edit ?? {}) }
+// Scalar section values (e.g. top-level `default_user: string`) pass through
+// untouched; only object sections merge stored values with edits.
+function mergeSection(raw: unknown, edit: unknown): unknown {
+  if (edit === undefined) {
+    return raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? { ...raw }
+      : raw
+  }
+  const bothObjects =
+    raw !== null &&
+    edit !== null &&
+    typeof raw === 'object' &&
+    typeof edit === 'object' &&
+    !Array.isArray(raw) &&
+    !Array.isArray(edit)
+  return bothObjects ? { ...raw, ...edit } : edit
 }
 
 function SchemaSection({
@@ -324,15 +335,16 @@ function SchemaSection({
   name: string
   node: ConfigSchema
   raw: Record<string, unknown>
-  edit: ModelConfig | undefined
+  edit: unknown
   disabled: boolean
   schema: ConfigSchema
-  onChange: (value: ModelConfig) => void
+  onChange: (value: unknown) => void
 }) {
   const value = mergeSection(raw[name], edit)
   const stored = object(raw[name])
   const prop = resolveNode(schema, node)
   const chain = refChain(schema, node)
+  const help = typeof prop.description === 'string' ? prop.description : undefined
   const fields = Object.entries(
     (prop.properties ?? {}) as Record<string, ConfigSchema>,
   )
@@ -343,6 +355,11 @@ function SchemaSection({
     >
       <summary className="w-fit cursor-pointer font-mono text-sm font-medium hover:underline">
         {name}
+        {help ? (
+          <span className="ml-2 text-xs font-normal text-muted-foreground">
+            {help}
+          </span>
+        ) : null}
       </summary>
       <div className="mt-4 grid gap-4">
         {fields.length ? (
@@ -352,12 +369,12 @@ function SchemaSection({
               id={`schema-${name}-${key}`}
               name={key}
               node={child}
-              value={value[key]}
+              value={object(value)[key]}
               stored={stored[key]}
               disabled={disabled}
               schema={schema}
               seen={chain}
-              onChange={(next) => onChange({ ...value, [key]: next })}
+              onChange={(next) => onChange({ ...object(value), [key]: next })}
             />
           ))
         ) : (
@@ -370,7 +387,8 @@ function SchemaSection({
             disabled={disabled}
             schema={schema}
             seen={chain}
-            onChange={(next) => onChange(object(next))}
+            // Scalar sections store scalar edits; keep them as-is.
+            onChange={(next) => onChange(next as ModelConfig)}
           />
         )}
       </div>
@@ -387,9 +405,9 @@ export function SchemaSections({
 }: {
   schema?: ConfigSchema
   content: string
-  edits: Record<string, ModelConfig>
+  edits: Record<string, unknown>
   disabled: boolean
-  onChange: (section: string, value: ModelConfig) => void
+  onChange: (section: string, value: unknown) => void
 }) {
   const raw = React.useMemo<Record<string, unknown>>(() => {
     try {
@@ -429,19 +447,16 @@ export function SchemaSections({
  * stored secret; explicit nulls survive and clear a field.
  */
 export function buildSettings(
-  edits: Record<string, ModelConfig>,
-): Record<string, ModelConfig> {
-  const prune = (value: ModelConfig): ModelConfig =>
-    Object.fromEntries(
-      Object.entries(value)
-        .filter(([, item]) => item !== undefined)
-        .map(([key, item]) => [
-          key,
-          item && typeof item === 'object' && !Array.isArray(item)
-            ? prune(item as ModelConfig)
-            : item,
-        ]),
-    )
+  edits: Record<string, unknown>,
+): Record<string, unknown> {
+  const prune = (value: unknown): unknown =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.entries(value)
+            .filter(([, item]) => item !== undefined)
+            .map(([key, item]) => [key, prune(item)]),
+        )
+      : value
   return Object.fromEntries(
     Object.entries(edits).map(([section, value]) => [section, prune(value)]),
   )

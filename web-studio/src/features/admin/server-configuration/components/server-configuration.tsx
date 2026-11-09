@@ -598,7 +598,7 @@ export function ServerConfigurationEditor() {
         kind === 'vlm' && !settings ? config.thinking === true : undefined,
     })
   }
-  function editSchemaSection(section: string, value: ModelConfig) {
+  function editSchemaSection(section: string, value: unknown) {
     if (pending || !document) return
     setBaseline((previous) => previous ?? query.data ?? null)
     mutation.reset()

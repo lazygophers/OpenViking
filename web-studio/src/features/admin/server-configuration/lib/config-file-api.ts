@@ -10,7 +10,9 @@ export const modelKinds = ['vlm', 'embedding'] as const
 export type ModelKind = (typeof modelKinds)[number]
 export type ModelConfig = Record<string, unknown>
 export type ModelChanges = Partial<Record<ModelKind, ModelConfig>>
-export type SectionChanges = Record<string, ModelConfig>
+// Section values may be scalars: top-level ov.conf keys like `default_user`
+// are plain strings, not objects.
+export type SectionChanges = Record<string, unknown>
 export type ModelEntry = {
   config: ModelConfig
 }
@@ -204,7 +206,12 @@ export function createConfigFileApi(
             settings: Object.fromEntries(
               Object.entries(changes).map(([kind, config]) => [
                 kind,
-                kind === 'embedding' ? embeddingPatch(config) : config,
+                kind === 'embedding' &&
+                config !== null &&
+                typeof config === 'object' &&
+                !Array.isArray(config)
+                  ? embeddingPatch(config as ModelConfig)
+                  : config,
               ]),
             ),
           },
