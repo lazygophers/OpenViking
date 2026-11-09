@@ -5,6 +5,7 @@ import gateway from './en/gateway'
 import memoryTemplates from './en/memory-templates'
 import onboarding from './en/onboarding'
 import resources from './en/resources'
+import serverConfigSchema from './en/server-config-schema'
 import studio from './en/studio'
 import memoryPolicy from './en/user-memory-policy'
 import vikingbot from './en/vikingbot'
@@ -20,7 +21,12 @@ const en = {
   ...workspace,
   ...resources,
   ...activity,
-  settings: { ...workspace.settings, memoryPolicy, memoryTemplates },
+  settings: {
+    ...workspace.settings,
+    schemaDescriptions: serverConfigSchema,
+    memoryPolicy,
+    memoryTemplates,
+  },
 } as const
 
 export default en

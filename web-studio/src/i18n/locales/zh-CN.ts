@@ -5,6 +5,7 @@ import gateway from './zh-CN/gateway'
 import memoryTemplates from './zh-CN/memory-templates'
 import onboarding from './zh-CN/onboarding'
 import resources from './zh-CN/resources'
+import serverConfigSchema from './zh-CN/server-config-schema'
 import studio from './zh-CN/studio'
 import memoryPolicy from './zh-CN/user-memory-policy'
 import vikingbot from './zh-CN/vikingbot'
@@ -20,7 +21,12 @@ const zhCN = {
   ...workspace,
   ...resources,
   ...activity,
-  settings: { ...workspace.settings, memoryPolicy, memoryTemplates },
+  settings: {
+    ...workspace.settings,
+    schemaDescriptions: serverConfigSchema,
+    memoryPolicy,
+    memoryTemplates,
+  },
 } as const
 
 export default zhCN
