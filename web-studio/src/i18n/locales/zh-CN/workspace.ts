@@ -1028,6 +1028,12 @@ const workspace = {
       apply: '确认修改',
       confirmRemove: '删除此模型配置？',
       schemaSections: '配置分区',
+      schemaTabs: '配置分组',
+      schemaTabGeneral: '通用',
+      schemaTabRetrieval: '模型与检索',
+      schemaTabParsing: '文档解析',
+      schemaTabStorage: '存储与安全',
+      schemaTabAdvanced: '集成与高级',
       schemaHint:
         '下方可编辑 ov.conf 的全部分区。显示为 ******** 的字段会保留原已存储的密钥，除非输入新值。',
       secretKeepHint: '留空则保留已存储的值。',

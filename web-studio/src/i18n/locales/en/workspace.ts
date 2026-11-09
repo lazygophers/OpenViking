@@ -1076,6 +1076,12 @@ const workspace = {
       apply: 'Confirm changes',
       confirmRemove: 'Remove this model configuration?',
       schemaSections: 'Configuration sections',
+      schemaTabs: 'Configuration groups',
+      schemaTabGeneral: 'General',
+      schemaTabRetrieval: 'Models & Retrieval',
+      schemaTabParsing: 'Document Parsing',
+      schemaTabStorage: 'Storage & Security',
+      schemaTabAdvanced: 'Integrations & Advanced',
       schemaHint:
         'Every ov.conf section is editable below. A ******** field keeps its stored secret unless you enter a new value.',
       secretKeepHint: 'Leave blank to keep the stored value.',

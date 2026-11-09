@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next'
 import type { ModelConfig } from '#/features/admin/server-configuration/lib/config-file-api'
 import { object } from '#/features/admin/server-configuration/lib/config-file-api'
 import { PLAIN_INPUT_PROPS } from '#/shared/lib/form-input'
@@ -10,6 +11,7 @@ import {
   SelectValue,
 } from '#/shared/ui/select'
 import { Switch } from '#/shared/ui/switch'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '#/shared/ui/tabs'
 import { Textarea } from '#/shared/ui/textarea'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
@@ -20,10 +22,14 @@ const MODEL_TAB_KINDS = ['vlm', 'embedding']
 
 function resolveNode(schema: ConfigSchema, node: ConfigSchema): ConfigSchema {
   if (typeof node.$ref === 'string' && schema.$defs)
-    return resolveNode(
-      schema,
-      schema.$defs[String(node.$ref.split('/').pop())] ?? {},
-    )
+    // Keep the outer node so a description placed beside the $ref survives.
+    return {
+      ...node,
+      ...resolveNode(
+        schema,
+        schema.$defs[String(node.$ref.split('/').pop())] ?? {},
+      ),
+    }
   const union = Array.isArray(node.anyOf)
     ? node.anyOf.find((part: ConfigSchema) => part.type !== 'null')
     : undefined
@@ -46,6 +52,9 @@ function refChain(schema: ConfigSchema, node: ConfigSchema): string[] {
 type FieldProps = {
   id: string
   name: string
+  // Schema path from the section root, mirroring the `settings:schemaDescriptions.*`
+  // locale keys; untranslated descriptions fall back to the raw backend text.
+  path: string[]
   node: ConfigSchema
   value: unknown
   stored: unknown
@@ -54,6 +63,18 @@ type FieldProps = {
   onChange: (value: unknown) => void
   // $ref names resolved by ancestors on the current render path; a repeat marks a cyclic schema.
   seen?: string[]
+}
+
+// ov.conf schema descriptions come from the backend in English; `settings.schemaDescriptions`
+// carries per-section/field translations keyed by the same path, `_` marking a section's own
+// description. Sections added later without a locale entry keep the raw description.
+function schemaHelp(
+  t: TFunction<'settings'>,
+  path: string[],
+  raw: unknown,
+): string | undefined {
+  if (typeof raw !== 'string') return undefined
+  return t(`schemaDescriptions.${path.join('.')}`, { defaultValue: raw })
 }
 
 function Help({ text }: { text?: string }) {
@@ -156,6 +177,7 @@ function JsonValue({
 function SchemaField({
   id,
   name,
+  path,
   node,
   value,
   stored,
@@ -170,8 +192,7 @@ function SchemaField({
   const prop = chain.some((ref) => seen.includes(ref))
     ? {}
     : resolveNode(schema, node)
-  const help =
-    typeof prop.description === 'string' ? prop.description : undefined
+  const help = schemaHelp(t, path, prop.description)
   if (prop.type === 'object' && prop.properties) {
     const current = object(value)
     return (
@@ -183,6 +204,7 @@ function SchemaField({
               key={key}
               id={`${id}-${key}`}
               name={key}
+              path={[...path, key]}
               node={child}
               value={current[key]}
               stored={object(stored)[key]}
@@ -344,7 +366,14 @@ function SchemaSection({
   const stored = object(raw[name])
   const prop = resolveNode(schema, node)
   const chain = refChain(schema, node)
-  const help = typeof prop.description === 'string' ? prop.description : undefined
+  const { t } = useTranslation('settings')
+  // Object sections store their description under `_`; scalar sections use the
+  // section name itself, matching the locale tree.
+  const help = schemaHelp(
+    t,
+    prop.properties ? [name, '_'] : [name],
+    prop.description,
+  )
   const fields = Object.entries(
     (prop.properties ?? {}) as Record<string, ConfigSchema>,
   )
@@ -368,6 +397,7 @@ function SchemaSection({
               key={key}
               id={`schema-${name}-${key}`}
               name={key}
+              path={[name, key]}
               node={child}
               value={object(value)[key]}
               stored={stored[key]}
@@ -381,6 +411,7 @@ function SchemaSection({
           <SchemaField
             id={`schema-${name}`}
             name={name}
+            path={[name]}
             node={node}
             value={value}
             stored={stored}
@@ -393,6 +424,146 @@ function SchemaSection({
         )}
       </div>
     </details>
+  )
+}
+
+// ov.conf schema sections grouped into tabs for the form editor. Tab labels are
+// `settings.models.schemaTab<Id>` locales; any section missing from this list
+// falls back to the last tab so new backend sections never disappear.
+export const SCHEMA_TABS: ReadonlyArray<{
+  id: string
+  sections: ReadonlyArray<string>
+}> = [
+  {
+    id: 'General',
+    sections: [
+      'default_account',
+      'default_user',
+      'default_agent',
+      'service_name',
+      'server',
+      'runtime_config',
+      'gateway',
+      'enable_watch_scheduler',
+      'watch_leader_provider',
+      'reconcile_system_assets_on_startup',
+      'log',
+      'queue_workers',
+      'allow_private_networks',
+      'default_search_mode',
+      'default_search_limit',
+      'language_fallback',
+      'output_language_override',
+      'auto_generate_l0',
+      'auto_generate_l1',
+    ],
+  },
+  {
+    id: 'Retrieval',
+    sections: [
+      'query_planner',
+      'rerank',
+      'rules',
+      'retrieval',
+      'grep',
+      'glob',
+      'memory',
+      'semantic',
+    ],
+  },
+  {
+    id: 'Parsing',
+    sections: [
+      'parser',
+      'anydoc',
+      'audio',
+      'code',
+      'directory',
+      'feishu',
+      'html',
+      'image',
+      'markdown',
+      'pdf',
+      'text',
+      'video',
+      'webfeed',
+    ],
+  },
+  {
+    id: 'Storage',
+    sections: ['cache', 'storage', 'encryption', 'git', 'expiry', 'reindex', 'ttl'],
+  },
+  {
+    id: 'Advanced',
+    sections: [
+      'oauth',
+      'ingest',
+      'telemetry',
+      'prompts',
+      'parser_api',
+      'compile_api',
+      'connector',
+      'agent_evolution',
+    ],
+  },
+]
+
+type SectionTabsProps = {
+  sections: Array<[string, ConfigSchema]>
+  raw: Record<string, unknown>
+  edits: Record<string, unknown>
+  disabled: boolean
+  schema: ConfigSchema
+  onChange: (section: string, value: unknown) => void
+}
+
+function SchemaSectionTabs({
+  sections,
+  raw,
+  edits,
+  disabled,
+  schema,
+  onChange,
+}: SectionTabsProps) {
+  const { t } = useTranslation('settings')
+  const [active, setActive] = React.useState(SCHEMA_TABS[0].id)
+  const byName = new Map(sections)
+  const listed = new Set(SCHEMA_TABS.flatMap((tab) => [...tab.sections]))
+  const fallback = sections
+    .map(([name]) => name)
+    .filter((name) => !listed.has(name))
+  return (
+    <Tabs value={active} onValueChange={setActive} className="min-w-0 gap-4">
+      <TabsList variant="line" aria-label={t('models.schemaTabs')}>
+        {SCHEMA_TABS.map((tab) => (
+          <TabsTrigger key={tab.id} value={tab.id}>
+            {t(`models.schemaTab${tab.id}`)}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+      {SCHEMA_TABS.map((tab, index) => {
+        const names = [
+          ...tab.sections.filter((name) => byName.has(name)),
+          ...(index === SCHEMA_TABS.length - 1 ? fallback : []),
+        ]
+        return (
+          <TabsContent key={tab.id} value={tab.id} className="grid min-w-0 gap-4">
+            {names.map((name) => (
+              <SchemaSection
+                key={name}
+                name={name}
+                node={byName.get(name) as ConfigSchema}
+                raw={raw}
+                edit={edits[name]}
+                disabled={disabled}
+                schema={schema}
+                onChange={(value) => onChange(name, value)}
+              />
+            ))}
+          </TabsContent>
+        )
+      })}
+    </Tabs>
   )
 }
 
@@ -425,20 +596,14 @@ export function SchemaSections({
   ).filter(([key]) => !MODEL_TAB_KINDS.includes(key))
   if (!sections.length) return null
   return (
-    <div className="grid min-w-0 gap-4">
-      {sections.map(([name, node]) => (
-        <SchemaSection
-          key={name}
-          name={name}
-          node={node}
-          raw={raw}
-          edit={edits[name]}
-          disabled={disabled}
-          schema={schema}
-          onChange={(value) => onChange(name, value)}
-        />
-      ))}
-    </div>
+    <SchemaSectionTabs
+      sections={sections}
+      raw={raw}
+      edits={edits}
+      disabled={disabled}
+      schema={schema}
+      onChange={onChange}
+    />
   )
 }
 

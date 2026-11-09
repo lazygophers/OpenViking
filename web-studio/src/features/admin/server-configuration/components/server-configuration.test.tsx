@@ -1420,7 +1420,9 @@ it('previews schema edits and confirms dangerous changes before saving', async (
 it('notes that the separate ingest process needs its own restart after saving ingest changes', async () => {
   mount()
   await screen.findByText('model-a')
-  fireEvent.click(screen.getAllByRole('switch')[1])
+  // The ingest section lives on the advanced group tab.
+  fireEvent.click(screen.getByText('models.schemaTabAdvanced'))
+  fireEvent.click(screen.getAllByRole('switch')[0])
   await waitFor(() =>
     expect(
       screen
