@@ -10,4 +10,10 @@ from .runtime_field import RuntimeField
 class AgentEvolutionConfig(BaseModel):
     """Agent Evolution switch shared by cluster and account configuration."""
 
-    enabled: bool = RuntimeField(default=False)
+    enabled: bool = RuntimeField(
+        default=False,
+        description=(
+            "Enable Agent Evolution: session commits extract agent experience memories "
+            "used for agent training."
+        ),
+    )

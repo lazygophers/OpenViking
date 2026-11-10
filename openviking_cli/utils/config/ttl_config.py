@@ -36,10 +36,23 @@ class TTLConfig(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
-    global_: Optional[TTLPolicy] = RuntimeField(default=None, alias="global")
-    user_events: Optional[TTLPolicy] = RuntimeField(default=None)
-    peer_events: Optional[TTLPolicy] = RuntimeField(default=None)
-    sessions: Optional[TTLPolicy] = RuntimeField(default=None)
+    global_: Optional[TTLPolicy] = RuntimeField(
+        default=None,
+        alias="global",
+        description="Fallback retention in days for all TTL-managed data, or disabled.",
+    )
+    user_events: Optional[TTLPolicy] = RuntimeField(
+        default=None,
+        description="Retention in days for user memory events, or disabled; unset falls back to other config levels, then global.",
+    )
+    peer_events: Optional[TTLPolicy] = RuntimeField(
+        default=None,
+        description="Retention in days for peer memory events, or disabled; unset falls back to other config levels, then global.",
+    )
+    sessions: Optional[TTLPolicy] = RuntimeField(
+        default=None,
+        description="Retention in days for sessions, or disabled; unset falls back to other config levels, then global.",
+    )
 
 
 __all__ = ["TTLConfig", "TTLPolicy"]

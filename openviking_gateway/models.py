@@ -39,44 +39,155 @@ class CaptureReset(BaseModel):
 class Policy(BaseModel):
     # Session roots keep a copy as JSON, so numbers must be finite and integers exact there.
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
-    name: str = "Default"
-    recall: bool = True
-    profile: bool = True
-    profile_max_tokens: int = Field(default=4000, ge=0, le=32000)
-    capture: bool = True
-    context_types: list[str] = Field(default_factory=lambda: ["memory", "resource", "skill"])
-    quotas: dict[str, Annotated[int, Field(ge=0, le=JSON_INT_MAX)]] = Field(default_factory=dict)
-    max_tokens: int = Field(default=1600, ge=64, le=32000)
-    session_max_tokens: int = Field(default=30000, ge=0, le=JSON_INT_MAX)
-    score_threshold: float = Field(default=0.35, ge=0, le=1)
-    recall_timeout: float = Field(default=2, gt=0, le=30)
-    query_max_chars: int = Field(default=8000, ge=3, le=32000)
+    name: str = Field(default="Default", description="Display name of the context profile.")
+    recall: bool = Field(default=True, description="Search memory for each new user message.")
+    profile: bool = Field(
+        default=True,
+        description="Provide the user profile when a conversation starts, independently of recall.",
+    )
+    profile_max_tokens: int = Field(
+        default=4000,
+        ge=0,
+        le=32000,
+        description="Separate token budget for the profile and catalogs; 0 leaves them out.",
+    )
+    capture: bool = Field(default=True, description="Save finished turns to OpenViking.")
+    context_types: list[str] = Field(
+        default_factory=lambda: ["memory", "resource", "skill"],
+        description="What recall searches: memory, resource, skill.",
+    )
+    quotas: dict[str, Annotated[int, Field(ge=0, le=JSON_INT_MAX)]] = Field(
+        default_factory=dict,
+        description="Maximum entries per category; only categories above 0 are searched.",
+    )
+    max_tokens: int = Field(
+        default=1600, ge=64, le=32000, description="Maximum tokens added to one message."
+    )
+    session_max_tokens: int = Field(
+        default=30000,
+        ge=0,
+        le=JSON_INT_MAX,
+        description="Maximum tokens added within one context window; resets after compaction. 0 turns recall off.",
+    )
+    score_threshold: float = Field(
+        default=0.35, ge=0, le=1, description="Lowest relevance score accepted."
+    )
+    recall_timeout: float = Field(
+        default=2,
+        gt=0,
+        le=30,
+        description="Seconds a search may take before the message goes on without memory.",
+    )
+    query_max_chars: int = Field(
+        default=8000,
+        ge=3,
+        le=32000,
+        description="Characters of the message used as the search query.",
+    )
     # Start each turn's reply with a summary of what OpenViking injected; the model never sees it.
-    show_recall: bool = False
-    commit_tokens: int = Field(default=20000, ge=1, le=JSON_INT_MAX)
-    keep_recent_messages: int = Field(default=10, ge=0, le=1000)
-    idle_seconds: float = Field(default=600, ge=1)
-    compaction: bool = True
-    compaction_threshold: float = Field(default=0.9, ge=0.5, le=0.98)
-    summary_max_tokens: int = Field(default=8000, ge=1000, le=32000)
+    show_recall: bool = Field(
+        default=False,
+        description="Start the reply with a summary of what OpenViking added, or why recall failed; the model never sees it.",
+    )
+    commit_tokens: int = Field(
+        default=20000,
+        ge=1,
+        le=JSON_INT_MAX,
+        description="Tokens waiting in the session that trigger a commit.",
+    )
+    keep_recent_messages: int = Field(
+        default=10, ge=0, le=1000, description="Messages left in the session after a commit."
+    )
+    idle_seconds: float = Field(
+        default=600,
+        ge=1,
+        description="Quiet time in seconds before the last turn is saved and the session committed.",
+    )
+    compaction: bool = Field(
+        default=True,
+        description="Replace the earlier part of a conversation with a summary near the context window limit.",
+    )
+    compaction_threshold: float = Field(
+        default=0.9,
+        ge=0.5,
+        le=0.98,
+        description="Share of the context window that triggers compaction.",
+    )
+    summary_max_tokens: int = Field(
+        default=8000, ge=1000, le=32000, description="Maximum tokens in one summary."
+    )
     # Fallback when the upstream lists no window for the model; 1M is assumed when unset.
-    context_window: int | None = Field(default=None, ge=1024, le=JSON_INT_MAX)
-    gateway_tools: bool = True
+    context_window: int | None = Field(
+        default=None,
+        ge=1024,
+        le=JSON_INT_MAX,
+        description="Context window used when the upstream does not list the model; 1M is assumed when unset.",
+    )
+    gateway_tools: bool = Field(
+        default=True,
+        description="Offer OpenViking tools for Chat Completions, full-history Responses and Anthropic Messages.",
+    )
     # MCP tool names; tools the server adds later stay enabled.
-    disabled_tools: list[str] = Field(default_factory=lambda: list(WRITE_TOOLS))
+    disabled_tools: list[str] = Field(
+        default_factory=lambda: list(WRITE_TOOLS),
+        description="MCP tools new conversations do not get; tools added later stay enabled.",
+    )
     # None means no limit, as in an agent harness's own tool loop.
-    tool_max_rounds: int | None = Field(default=None, ge=1, le=JSON_INT_MAX)
-    tool_timeout_seconds: float = Field(default=30, gt=0, le=120)
-    tool_result_bytes: int = Field(default=65536, ge=1024, le=1048576)
-    tool_total_seconds: float | None = Field(default=None, gt=0)
-    tool_total_tokens: int | None = Field(default=None, ge=1024, le=JSON_INT_MAX)
-    show_tool_calls: bool = True
+    tool_max_rounds: int | None = Field(
+        default=None,
+        ge=1,
+        le=JSON_INT_MAX,
+        description="Tool rounds after which further OpenViking calls are refused; empty means no limit.",
+    )
+    tool_timeout_seconds: float = Field(
+        default=30,
+        gt=0,
+        le=120,
+        description="Seconds after which a tool call returns an error to the model.",
+    )
+    tool_result_bytes: int = Field(
+        default=65536,
+        ge=1024,
+        le=1048576,
+        description="Tool results longer than this many bytes are cut off before the model sees them.",
+    )
+    tool_total_seconds: float | None = Field(
+        default=None,
+        gt=0,
+        description="Seconds after which a request still using tools fails; empty means no limit.",
+    )
+    tool_total_tokens: int | None = Field(
+        default=None,
+        ge=1024,
+        le=JSON_INT_MAX,
+        description="Estimated tokens tool calls and results may add to one request before further calls are refused.",
+    )
+    show_tool_calls: bool = Field(
+        default=True,
+        description="Add a one-line notice to the reply for each OpenViking tool call.",
+    )
     # Experimental: the model starts fresh context windows itself (needs gateway tools).
-    agent_windows: bool = False
-    window_soft_ratio: float = Field(default=0.7, ge=0.3, le=0.95)
-    window_hard_ratio: float = Field(default=0.85, ge=0.4, le=0.97)
+    agent_windows: bool = Field(
+        default=False,
+        description="Experimental: let the model start new context windows itself (needs gateway tools).",
+    )
+    window_soft_ratio: float = Field(
+        default=0.7,
+        ge=0.3,
+        le=0.95,
+        description="Share of the window at which the model is reminded to start a new window soon.",
+    )
+    window_hard_ratio: float = Field(
+        default=0.85,
+        ge=0.4,
+        le=0.97,
+        description="Share of the window at which the model is told to start a new window now.",
+    )
     # Clients may override the other fields per conversation with X-OpenViking-Context.
-    client_overrides: bool = True
+    client_overrides: bool = Field(
+        default=True,
+        description="Let clients override the other fields per conversation with the X-OpenViking-Context header.",
+    )
 
     @model_validator(mode="before")
     @classmethod

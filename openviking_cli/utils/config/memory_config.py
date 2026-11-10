@@ -28,7 +28,11 @@ class SessionAutoCommitConfig(BaseModel):
             "'redis' uses distributed expiry scheduling."
         ),
     )
-    check_interval_seconds: float = Field(default=600.0, gt=0)
+    check_interval_seconds: float = Field(
+        default=600.0,
+        gt=0,
+        description="Seconds between idle-timeout scans for automatic session commits.",
+    )
     scan_rate_limit_files_per_second: float = Field(
         default=2.0,
         gt=0,

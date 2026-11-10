@@ -39,23 +39,45 @@ class LDAPConfig(BaseModel):
     """LDAP authentication plugin configuration."""
 
     # LDAP server configuration
-    host: str
-    port: int = 389
-    use_ssl: bool = False
-    use_starttls: bool = False
+    host: str = Field(description="LDAP server hostname.")
+    port: int = Field(
+        default=389, description="LDAP server port (389 plain, usually 636 for LDAPS)."
+    )
+    use_ssl: bool = Field(default=False, description="Connect with LDAPS (TLS from the start).")
+    use_starttls: bool = Field(
+        default=False, description="Upgrade a plain connection with StartTLS."
+    )
     # Bind credentials for searching users
-    bind_dn: Optional[str] = None
-    bind_password: Optional[str] = None
+    bind_dn: Optional[str] = Field(
+        default=None, description="Service account DN used to search for users (search+bind flow)."
+    )
+    bind_password: Optional[str] = Field(
+        default=None, description="Password of the bind_dn service account."
+    )
     # User search configuration
-    base_dn: str
-    user_search_filter: str = "(uid=%s)"
-    user_search_base: Optional[str] = None
+    base_dn: str = Field(description="Base DN of the directory.")
+    user_search_filter: str = Field(
+        default="(uid=%s)", description="User search filter; %s is replaced by the login name."
+    )
+    user_search_base: Optional[str] = Field(
+        default=None, description="DN under which users are searched; defaults to base_dn."
+    )
     # Attribute mapping for user info
-    username_attribute: str = "uid"
-    email_attribute: str = "mail"
-    name_attribute: str = "cn"
+    username_attribute: str = Field(
+        default="uid",
+        description="LDAP attribute holding the username; currently not read (identity mapping decides user_id).",
+    )
+    email_attribute: str = Field(
+        default="mail", description="LDAP attribute holding the email address; currently not read."
+    )
+    name_attribute: str = Field(
+        default="cn", description="LDAP attribute holding the display name; currently not read."
+    )
     # Direct bind pattern (alternative to search+bind)
-    user_dn_pattern: Optional[str] = None
+    user_dn_pattern: Optional[str] = Field(
+        default=None,
+        description="User DN template for direct bind without a service account, e.g. uid=%s,ou=users,dc=example,dc=com.",
+    )
     # Identity mapping (LDAP-specific defaults: user_id <- uid, role=user)
     identity: IdentityMappingConfig = Field(default_factory=_ldap_default_identity)
 

@@ -15,17 +15,37 @@ class OIDCConfig(BaseModel):
     """OIDC authentication plugin configuration."""
 
     # Basic OIDC configuration
-    issuer: str
-    client_id: Optional[str] = None
-    client_secret: Optional[str] = None
+    issuer: str = Field(description="OIDC issuer URL; tokens must carry exactly this iss value.")
+    client_id: Optional[str] = Field(
+        default=None,
+        description="OIDC client ID; used as the expected audience when audience is unset.",
+    )
+    client_secret: Optional[str] = Field(
+        default=None,
+        description="OIDC client secret; currently not used by token validation.",
+    )
     # Token validation
-    audience: Optional[str] = None
+    audience: Optional[str] = Field(
+        default=None,
+        description="Expected token audience (aud); falls back to client_id.",
+    )
     # JWKS configuration (auto-discovery from .well-known/openid-configuration if not set)
-    jwks_uri: Optional[str] = None
+    jwks_uri: Optional[str] = Field(
+        default=None,
+        description="JWKS URL for signing keys; discovered from .well-known/openid-configuration when unset.",
+    )
     # Token location
-    token_location: Literal["header", "query"] = "header"
-    token_header_name: str = "Authorization"
-    token_header_prefix: str = "Bearer "
+    token_location: Literal["header", "query"] = Field(
+        default="header",
+        description="Where the token is read: an HTTP header or the access_token query parameter.",
+    )
+    token_header_name: str = Field(
+        default="Authorization",
+        description="Header carrying the token when token_location is header.",
+    )
+    token_header_prefix: str = Field(
+        default="Bearer ", description="Prefix stripped from the header value before validation."
+    )
     # Identity mapping
     identity: IdentityMappingConfig = Field(default_factory=IdentityMappingConfig)
 

@@ -40,19 +40,34 @@ def normalize_url(value: str) -> str:
 
 class RuleChanges(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    add: list[str] = Field(default_factory=list)
+    add: list[str] = Field(default_factory=list, description="Entries added to the packaged list.")
     # Entries of the packaged list, written exactly as there.
-    remove: list[str] = Field(default_factory=list)
+    remove: list[str] = Field(
+        default_factory=list,
+        description="Packaged entries removed, written exactly as in the packaged list.",
+    )
 
 
 class ClientRules(BaseModel):
     """Changes to the packaged ``client-rules.json``, applied when the gateway starts."""
 
     model_config = ConfigDict(extra="forbid")
-    plugin_tags: RuleChanges = Field(default_factory=RuleChanges)
-    noise_tags: RuleChanges = Field(default_factory=RuleChanges)
-    noise_patterns: RuleChanges = Field(default_factory=RuleChanges)
-    auxiliary_patterns: RuleChanges = Field(default_factory=RuleChanges)
+    plugin_tags: RuleChanges = Field(
+        default_factory=RuleChanges,
+        description="Tags that mark an OpenViking memory plugin in the client; the gateway then only forwards that conversation.",
+    )
+    noise_tags: RuleChanges = Field(
+        default_factory=RuleChanges,
+        description="<tag>...</tag> blocks ignored when reading the conversation, like noise_patterns.",
+    )
+    noise_patterns: RuleChanges = Field(
+        default_factory=RuleChanges,
+        description="Regular expressions for text ignored in classification, memory search and saved messages, but still sent to the model.",
+    )
+    auxiliary_patterns: RuleChanges = Field(
+        default_factory=RuleChanges,
+        description="Regular expressions that mark a request as housekeeping when they match the system prompt, instructions or latest user message.",
+    )
 
     @field_validator("plugin_tags", "noise_tags")
     @classmethod
@@ -74,12 +89,27 @@ class ClientRules(BaseModel):
 
 
 class StorageConfig(BaseModel):
+    """Gateway storage providers and their shared Redis connection."""
+
     model_config = ConfigDict(extra="forbid")
-    kernel: Literal["sqlite", "redis"] = "sqlite"
-    management: Literal["sqlite", "redis"] = "sqlite"
+    kernel: Literal["sqlite", "redis"] = Field(
+        default="sqlite", description="Storage provider for the kernel port: sqlite or redis."
+    )
+    management: Literal["sqlite", "redis"] = Field(
+        default="sqlite", description="Storage provider for the management port: sqlite or redis."
+    )
     # Keep hash tags and SCAN patterns independent of the configured namespace.
-    key_prefix: str = Field(default="ovgw:", pattern=r"^[^{}*?\[\]\\]*$")
-    redis: dict = Field(default_factory=dict, repr=False, validate_default=True)
+    key_prefix: str = Field(
+        default="ovgw:",
+        pattern=r"^[^{}*?\[\]\\]*$",
+        description="Prefix of every Redis key the gateway writes.",
+    )
+    redis: dict = Field(
+        default_factory=dict,
+        repr=False,
+        validate_default=True,
+        description="Shared Redis connection settings used by Redis providers.",
+    )
 
     @field_validator("redis")
     @classmethod
@@ -96,28 +126,82 @@ class GatewayConfig(BaseModel):
     # Settings an upgraded configuration may still carry; rejecting them would stop the host.
     removed_fields: ClassVar[frozenset[str]] = frozenset({"encryption_key_env", "session_ttl_days"})
 
-    public_url: str = ""
-    mcp_file_links: Literal["proxy", "direct"] = "proxy"
-    storage_path: str = "~/.openviking/gateway"
-    management_api: bool = True
+    public_url: str = Field(
+        default="",
+        description="External HTTP(S) address clients use, without /gateway; empty uses the server's public address.",
+    )
+    mcp_file_links: Literal["proxy", "direct"] = Field(
+        default="proxy",
+        description="How MCP upload/download links reach clients: proxy (rewritten to public_url) or direct (passed through).",
+    )
+    storage_path: str = Field(
+        default="~/.openviking/gateway", description="Local storage directory."
+    )
+    management_api: bool = Field(
+        default=True,
+        description="Register the gateway administration routes; model routes and /health stay available when off.",
+    )
     storage: StorageConfig = Field(default_factory=StorageConfig)
-    management_key: str = Field(default="", repr=False)
+    management_key: str = Field(
+        default="",
+        repr=False,
+        description="Optional gateway management key (at least 32 characters).",
+    )
     # Accept OpenViking API keys in place of gateway keys, with the account's defaults.
-    openviking_keys: bool = False
-    tenancy: Literal["account", "key"] = "account"
+    openviking_keys: bool = Field(
+        default=False,
+        description="Let clients use a user's OpenViking API key in place of a gateway key, with the account defaults.",
+    )
+    tenancy: Literal["account", "key"] = Field(
+        default="account",
+        description="Partition OpenViking-key requests by account or by key; key requires management_api to be false.",
+    )
     # Used where an account stores none: OpenViking keys and the "default" profile.
-    default_upstreams: dict[str, Upstream] = Field(default_factory=dict, repr=False)
-    default_profile: Policy = Field(default_factory=Policy)
-    min_server_version: str = "0.4.16"
+    default_upstreams: dict[str, Upstream] = Field(
+        default_factory=dict,
+        repr=False,
+        description="Upstreams used for OpenViking keys when the account stores none.",
+    )
+    default_profile: Policy = Field(
+        default_factory=Policy,
+        description="Context profile used when the account has no profile with ID default.",
+    )
+    min_server_version: str = Field(
+        default="0.4.16",
+        description="Lowest OpenViking Server version a standalone gateway accepts.",
+    )
     # The 3600 floor keeps sessions alive past capture's default 600-second idle tail.
-    session_ttl_seconds: int = Field(default=30 * 86400, ge=3600)
-    response_ttl_seconds: int = Field(default=30 * 86400, ge=60)
-    request_log_sink: Literal["store", "stdout"] = "store"
-    log_retention_days: int = Field(default=30, ge=1)
-    max_body_bytes: int = Field(default=32 * 1024 * 1024, ge=1024)
-    upstream_timeout_seconds: float = Field(default=600, gt=0)
-    health_interval_seconds: float = Field(default=60, ge=1)
-    capture_concurrency: int = Field(default=1, ge=1)
+    session_ttl_seconds: int = Field(
+        default=30 * 86400,
+        ge=3600,
+        description="Seconds of inactivity before a conversation expires; also the lifetime of cached OpenViking keys.",
+    )
+    response_ttl_seconds: int = Field(
+        default=30 * 86400,
+        ge=60,
+        description="Seconds to remember which upstream created a Responses response.",
+    )
+    request_log_sink: Literal["store", "stdout"] = Field(
+        default="store",
+        description="Where request logs go: storage, or one JSON line per record on stdout.",
+    )
+    log_retention_days: int = Field(
+        default=30, ge=1, description="Days to keep request logs in storage."
+    )
+    max_body_bytes: int = Field(
+        default=32 * 1024 * 1024,
+        ge=1024,
+        description="Size limit in bytes for requests and uploads.",
+    )
+    upstream_timeout_seconds: float = Field(
+        default=600, gt=0, description="Timeout in seconds for provider requests."
+    )
+    health_interval_seconds: float = Field(
+        default=60, ge=1, description="Seconds between OpenViking status checks."
+    )
+    capture_concurrency: int = Field(
+        default=1, ge=1, description="Concurrent conversation deliveries per process."
+    )
     client_rules: ClientRules = Field(default_factory=ClientRules)
 
     @model_validator(mode="after")
@@ -173,6 +257,8 @@ class GatewayConfig(BaseModel):
 
 
 class EmbeddedGatewayConfig(GatewayConfig):
+    """OpenViking Gateway embedded in the server."""
+
     # v0.5.0 sidecar settings: the gateway now runs inside the server on the server port.
     removed_fields = GatewayConfig.removed_fields | {
         "host",
@@ -183,7 +269,9 @@ class EmbeddedGatewayConfig(GatewayConfig):
         "admin_token_env",
     }
 
-    enabled: bool = False
+    enabled: bool = Field(
+        default=False, description="Run the gateway inside the server on the server port."
+    )
 
 
 class StandaloneGatewayConfig(GatewayConfig):

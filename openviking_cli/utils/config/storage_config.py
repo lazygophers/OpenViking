@@ -18,8 +18,10 @@ logger = get_logger(__name__)
 class TaskStoreConfig(BaseModel):
     """Durable Task/Work backend selection."""
 
-    provider: str = "file"
-    params: Dict[str, Any] = Field(default_factory=dict)
+    provider: str = Field(default="file", description="Task/Work store backend: file or mysql.")
+    params: Dict[str, Any] = Field(
+        default_factory=dict, description="Backend-specific connection parameters (e.g. MySQL)."
+    )
 
     @model_validator(mode="after")
     def normalize_provider(self):
@@ -34,8 +36,13 @@ class TaskStoreConfig(BaseModel):
 class WatchStoreConfig(BaseModel):
     """Watch store: the VikingFS control file for one node, MySQL when nodes share Watches."""
 
-    provider: str = "file"
-    params: Dict[str, Any] = Field(default_factory=dict)
+    provider: str = Field(
+        default="file",
+        description="Watch store backend: file (single node) or mysql (Watches shared across nodes).",
+    )
+    params: Dict[str, Any] = Field(
+        default_factory=dict, description="Backend-specific connection parameters (e.g. MySQL)."
+    )
 
     @model_validator(mode="after")
     def normalize_provider(self):

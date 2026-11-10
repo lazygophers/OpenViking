@@ -54,54 +54,122 @@ MappingSource.model_rebuild()
 class AccountMappingConfig(BaseModel):
     """Account ID mapping configuration."""
 
-    mode: AccountMode = "organization"
+    mode: AccountMode = Field(
+        default="organization",
+        description="Account model label (team or organization); currently not read by the identity mapper.",
+    )
     # Delegate all other fields to MappingSource
-    source: SourceType = "fixed"
-    claim: Optional[str] = None
-    attribute: Optional[str] = None
-    value: Optional[str] = "default"
-    parts: Optional[List[Union[MappingSource, Dict[str, Any]]]] = None
-    prefix: Optional[str] = None
-    regex: Optional[str] = None
-    regex_group: int = 1
-    mapping: Optional[Dict[str, str]] = None
-    fallback: Optional[str] = "default"
-    normalize: Optional[Literal["lowercase", "uppercase", "trim"]] = None
-    claims: Optional[List[str]] = None
+    source: SourceType = Field(
+        default="fixed",
+        description="Where the value comes from: claim (OIDC token), attribute (LDAP), dn_attribute (user DN), fixed, or composite.",
+    )
+    claim: Optional[str] = Field(default=None, description="Token claim read when source is claim.")
+    attribute: Optional[str] = Field(
+        default=None,
+        description="LDAP attribute read when source is attribute; for dn_attribute, the RDN key taken from the user DN (e.g. ou).",
+    )
+    value: Optional[str] = Field(
+        default="default", description="Fixed value used when source is fixed."
+    )
+    parts: Optional[List[Union[MappingSource, Dict[str, Any]]]] = Field(
+        default=None,
+        description='Ordered parts concatenated when source is composite; each is a mapping source or {"literal": "..."}.',
+    )
+    prefix: Optional[str] = Field(
+        default=None, description="Prefix prepended to the extracted value."
+    )
+    regex: Optional[str] = Field(
+        default=None,
+        description="Regular expression applied to the extracted value; the selected group replaces it.",
+    )
+    regex_group: int = Field(default=1, description="Capture group of regex used as the value.")
+    mapping: Optional[Dict[str, str]] = Field(
+        default=None,
+        description="Value translation table applied after regex extraction (extracted value to target value).",
+    )
+    fallback: Optional[str] = Field(
+        default="default", description="Value used when the source yields nothing."
+    )
+    normalize: Optional[Literal["lowercase", "uppercase", "trim"]] = Field(
+        default=None, description="Normalization applied last: lowercase, uppercase or trim."
+    )
+    claims: Optional[List[str]] = Field(
+        default=None,
+        description="Claims tried in order when source is claim; the first present one wins (overrides claim).",
+    )
 
 
 class UserMappingConfig(BaseModel):
     """User ID mapping configuration."""
 
-    source: SourceType = "claim"
-    claim: Optional[str] = "sub"
-    attribute: Optional[str] = "uid"
-    value: Optional[str] = None
-    parts: Optional[List[Union[MappingSource, Dict[str, Any]]]] = None
-    prefix: Optional[str] = None
-    regex: Optional[str] = None
-    regex_group: int = 1
-    mapping: Optional[Dict[str, str]] = None
-    fallback: Optional[str] = None
-    normalize: Optional[Literal["lowercase", "uppercase", "trim"]] = None
-    claims: Optional[List[str]] = None
+    source: SourceType = Field(
+        default="claim",
+        description="Where the value comes from: claim (OIDC token), attribute (LDAP), dn_attribute (user DN), fixed, or composite.",
+    )
+    claim: Optional[str] = Field(
+        default="sub", description="Token claim read when source is claim."
+    )
+    attribute: Optional[str] = Field(
+        default="uid",
+        description="LDAP attribute read when source is attribute; for dn_attribute, the RDN key taken from the user DN (e.g. ou).",
+    )
+    value: Optional[str] = Field(default=None, description="Fixed value used when source is fixed.")
+    parts: Optional[List[Union[MappingSource, Dict[str, Any]]]] = Field(
+        default=None,
+        description='Ordered parts concatenated when source is composite; each is a mapping source or {"literal": "..."}.',
+    )
+    prefix: Optional[str] = Field(
+        default=None, description="Prefix prepended to the extracted value."
+    )
+    regex: Optional[str] = Field(
+        default=None,
+        description="Regular expression applied to the extracted value; the selected group replaces it.",
+    )
+    regex_group: int = Field(default=1, description="Capture group of regex used as the value.")
+    mapping: Optional[Dict[str, str]] = Field(
+        default=None,
+        description="Value translation table applied after regex extraction (extracted value to target value).",
+    )
+    fallback: Optional[str] = Field(
+        default=None, description="Value used when the source yields nothing."
+    )
+    normalize: Optional[Literal["lowercase", "uppercase", "trim"]] = Field(
+        default=None, description="Normalization applied last: lowercase, uppercase or trim."
+    )
+    claims: Optional[List[str]] = Field(
+        default=None,
+        description="Claims tried in order when source is claim; the first present one wins (overrides claim).",
+    )
 
 
 class RoleMappingConfig(BaseModel):
     """Role mapping configuration."""
 
-    source: Literal["claim", "attribute", "group_membership", "fixed"] = "claim"
+    source: Literal["claim", "attribute", "group_membership", "fixed"] = Field(
+        default="claim",
+        description="Where the role comes from: claim, attribute (LDAP), group_membership, or fixed.",
+    )
     # For claim/attribute
-    claim: Optional[str] = None
-    attribute: Optional[str] = None
+    claim: Optional[str] = Field(
+        default=None, description="Token claim holding the role when source is claim."
+    )
+    attribute: Optional[str] = Field(
+        default=None, description="LDAP attribute holding the role when source is attribute."
+    )
     # For fixed
-    value: Optional[str] = Role.USER
+    value: Optional[str] = Field(default=Role.USER, description="Role used when source is fixed.")
     # For group_membership
-    group_mapping: Optional[Dict[str, str]] = None
+    group_mapping: Optional[Dict[str, str]] = Field(
+        default=None,
+        description="Group name to role table checked in order when source is group_membership.",
+    )
     # Value mapping
-    mapping: Optional[Dict[str, str]] = None
+    mapping: Optional[Dict[str, str]] = Field(
+        default=None,
+        description="Claim/attribute value to role table; unmapped values are tried as role names directly.",
+    )
     # Fallback
-    default: str = Role.USER
+    default: str = Field(default=Role.USER, description="Role used when no rule matches.")
 
 
 class IdentityMappingConfig(BaseModel):

@@ -76,8 +76,20 @@ def _rewrite_legacy_current_user_uri(uri: str, field_name: str) -> str:
 class AddTargetsConfig(BaseModel):
     """Add targets for resource and skill writes."""
 
-    resource_uri: Optional[str] = None
-    skill_uri: Optional[str] = None
+    resource_uri: Optional[str] = Field(
+        default=None,
+        description=(
+            "Default target directory for added resources: viking://resources/..., "
+            "viking://~/resources[/...], or viking://user/{user_id}/resources[/...]."
+        ),
+    )
+    skill_uri: Optional[str] = Field(
+        default=None,
+        description=(
+            "Default target directory for added skills: viking://~/skills, "
+            "viking://user/{user_id}/skills, or viking://agent/skills."
+        ),
+    )
 
     @field_validator("resource_uri")
     @classmethod
@@ -134,14 +146,23 @@ class AddTargetsConfig(BaseModel):
 class DeprecatedUserAgentEvolutionConfig(BaseModel):
     """Parse-only compatibility for legacy per-user configuration files."""
 
-    enabled: Optional[bool] = None
+    enabled: Optional[bool] = Field(
+        default=None,
+        description="Deprecated: parsed for legacy per-user configuration files and ignored.",
+    )
 
 
 class UserConfig(BaseModel):
     """User configuration values that can be defaulted or initialized."""
 
     add_targets: AddTargetsConfig = Field(default_factory=AddTargetsConfig)
-    memory_policy: Optional[Dict[str, Any]] = None
+    memory_policy: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Memory extraction policy applied on session commit (self/peer memory "
+            "switches and allowed memory types)."
+        ),
+    )
     ttl: Optional[TTLConfig] = None
     agent_evolution: DeprecatedUserAgentEvolutionConfig = Field(
         default_factory=DeprecatedUserAgentEvolutionConfig,
@@ -161,7 +182,13 @@ class UserConfig(BaseModel):
 class UserConfigDefaults(UserConfig):
     """Deployment defaults for users without persisted overrides."""
 
-    auto_commit_policy: Optional[Dict[str, Any]] = None
+    auto_commit_policy: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description=(
+            "Default automatic session-commit policy (pending token / message count "
+            "thresholds, idle timeout, kept recent messages) for users without overrides."
+        ),
+    )
 
     @field_validator("auto_commit_policy", mode="before")
     @classmethod
@@ -182,15 +209,30 @@ class MetricsAccountDimensionConfig(BaseModel):
     """Account-dimension configuration for metrics label injection."""
 
     # Enabled by default, but still allowlist-gated to avoid accidental high-cardinality exposure.
-    enabled: bool = True
-    max_active_accounts: int = 100
-    metric_allowlist: List[str] = Field(default_factory=list)
+    enabled: bool = Field(
+        default=True,
+        description="Whether allowlisted metrics carry a real account_id label.",
+    )
+    max_active_accounts: int = Field(
+        default=100,
+        description=(
+            "Maximum distinct accounts labeled per process; further accounts are "
+            "reported as __overflow__. 0 means unlimited."
+        ),
+    )
+    metric_allowlist: List[str] = Field(
+        default_factory=list,
+        description=(
+            "Metric names that receive the account label; a trailing '*' matches by prefix. "
+            "Unlisted metrics use __unknown__."
+        ),
+    )
 
 
 class PrometheusExporterConfig(BaseModel):
     """Prometheus exporter configuration."""
 
-    enabled: bool = True
+    enabled: bool = Field(default=True, description="Whether to expose metrics for Prometheus.")
 
 
 class OTelExporterConfig(BaseModel):
@@ -199,18 +241,49 @@ class OTelExporterConfig(BaseModel):
     class TLSConfig(BaseModel):
         """TLS configuration for OTLP exporters."""
 
-        insecure: bool = False
+        insecure: bool = Field(
+            default=False,
+            description="Connect to the OTLP endpoint without TLS (plaintext).",
+        )
 
-    enabled: bool = False
-    protocol: str = "grpc"  # "grpc", "http", or "local" for traces
+    enabled: bool = Field(
+        default=False, description="Whether this OpenTelemetry export is enabled."
+    )
+    protocol: str = Field(
+        default="grpc",
+        description="OTLP transport: grpc or http; traces also accept local (JSONL file).",
+    )
     tls: TLSConfig = Field(default_factory=TLSConfig)
-    endpoint: str = "localhost:4317"  # gRPC default: 4317; HTTP default: 4318
-    service_name: str = "openviking-server"
-    export_interval_ms: int = 10000
-    headers: Dict[str, str] = Field(default_factory=dict)
-    local_path: str = "~/.openviking/logs/traces.jsonl"
-    local_rotation_mb: int = Field(default=40, gt=0)
-    local_backup_count: int = Field(default=2, ge=0)
+    endpoint: str = Field(
+        default="localhost:4317",
+        description="OTLP collector endpoint (gRPC default port 4317, HTTP 4318).",
+    )
+    service_name: str = Field(
+        default="openviking-server",
+        description="service.name resource attribute reported to the collector.",
+    )
+    export_interval_ms: int = Field(
+        default=10000,
+        description="Periodic metrics export interval in milliseconds (minimum 1000).",
+    )
+    headers: Dict[str, str] = Field(
+        default_factory=dict,
+        description="Extra headers sent with every OTLP export request (e.g. auth tokens).",
+    )
+    local_path: str = Field(
+        default="~/.openviking/logs/traces.jsonl",
+        description="JSONL file written when protocol is local.",
+    )
+    local_rotation_mb: int = Field(
+        default=40,
+        gt=0,
+        description="Size in MB at which the local JSONL file is rotated.",
+    )
+    local_backup_count: int = Field(
+        default=2,
+        ge=0,
+        description="Number of rotated local JSONL files to keep.",
+    )
 
 
 class MetricsExportersConfig(BaseModel):
@@ -223,8 +296,14 @@ class MetricsExportersConfig(BaseModel):
 class MetricsConfig(BaseModel):
     """Metrics subsystem configuration."""
 
-    enabled: bool = False
-    bot_data_path: Optional[str] = None
+    enabled: bool = Field(default=False, description="Whether the metrics subsystem is enabled.")
+    bot_data_path: Optional[str] = Field(
+        default=None,
+        description=(
+            "VikingBot data directory scanned to export offline feedback metrics; "
+            "unset disables the feedback collector."
+        ),
+    )
     account_dimension: MetricsAccountDimensionConfig = Field(
         default_factory=MetricsAccountDimensionConfig
     )
@@ -234,18 +313,41 @@ class MetricsConfig(BaseModel):
 class UsageAuditConfig(BaseModel):
     """Product usage and audit projection configuration."""
 
-    enabled: bool = True
-    backend: Literal["sqlite"] = "sqlite"
-    sqlite_path: Optional[str] = None
-    queue_size: int = Field(10_000, gt=0)
-    batch_size: int = Field(500, gt=0)
-    flush_interval_seconds: float = Field(1.0, gt=0)
-    shutdown_flush_timeout_seconds: float = Field(3.0, gt=0)
-    usage_retention_days: int = Field(14, ge=0)
-    audit_retention_days: int = Field(7, ge=0)
-    audit_retention_per_account: int = Field(1000, ge=0)
-    timezone: str = "local"
-    inventory_ttl_seconds: float = Field(10.0, ge=0)
+    enabled: bool = Field(
+        default=True, description="Whether usage and audit records are collected."
+    )
+    backend: Literal["sqlite"] = Field(
+        default="sqlite", description="Storage backend for usage and audit records."
+    )
+    sqlite_path: Optional[str] = Field(
+        default=None,
+        description="SQLite database path; defaults to a file under storage.workspace.",
+    )
+    queue_size: int = Field(10_000, gt=0, description="Capacity of the in-memory event queue.")
+    batch_size: int = Field(500, gt=0, description="Maximum events written per batch.")
+    flush_interval_seconds: float = Field(
+        1.0, gt=0, description="Interval in seconds between batch writes."
+    )
+    shutdown_flush_timeout_seconds: float = Field(
+        3.0, gt=0, description="Maximum seconds spent flushing queued events on shutdown."
+    )
+    usage_retention_days: int = Field(14, ge=0, description="Days of usage data kept per account.")
+    audit_retention_days: int = Field(
+        7, ge=0, description="Days of request audit records kept per account."
+    )
+    audit_retention_per_account: int = Field(
+        1000, ge=0, description="Maximum audit records kept per account; 0 means no count limit."
+    )
+    timezone: str = Field(
+        default="local",
+        description=(
+            "Default IANA timezone for usage queries without ?timezone=; local uses the "
+            "server timezone. Records are always stored in UTC."
+        ),
+    )
+    inventory_ttl_seconds: float = Field(
+        10.0, ge=0, description="Cache lifetime in seconds of the context inventory snapshot."
+    )
 
 
 class UsageReporterSinkConfig(BaseModel):
@@ -259,9 +361,15 @@ class UsageReporterSinkConfig(BaseModel):
 class UsageReporterConfig(BaseModel):
     """Usage event reporter configuration."""
 
-    enabled: bool = False
-    extractors: List[Literal["memory_usage"]] = Field(default_factory=lambda: ["memory_usage"])
-    sinks: List[UsageReporterSinkConfig] = Field(default_factory=list)
+    enabled: bool = Field(default=False, description="Whether usage events are reported.")
+    extractors: List[Literal["memory_usage"]] = Field(
+        default_factory=lambda: ["memory_usage"],
+        description="Usage event extractors to run.",
+    )
+    sinks: List[UsageReporterSinkConfig] = Field(
+        default_factory=list,
+        description="Destinations that receive reported usage events.",
+    )
 
 
 class TTLAdapterConfig(BaseModel):
@@ -272,8 +380,13 @@ class TTLAdapterConfig(BaseModel):
     package is required. Unset or disabled leaves all TTL hooks inactive.
     """
 
-    enabled: bool = False
-    config: Dict[str, object] = Field(default_factory=dict)
+    enabled: bool = Field(
+        default=False, description="Whether Redis-backed directory TTL is enabled."
+    )
+    config: Dict[str, object] = Field(
+        default_factory=dict,
+        description="TTL implementation settings: ResourceID, Redis connection and writer/reader role.",
+    )
 
     @property
     def writer_enabled(self) -> bool:
@@ -288,8 +401,13 @@ class TraceDumpBodyConfig(BaseModel):
     secrets and high-cardinality content.
     """
 
-    enabled: bool = False
-    max_bytes: int = 4096
+    enabled: bool = Field(
+        default=False,
+        description="Attach HTTP request/response bodies to trace spans (may expose secrets).",
+    )
+    max_bytes: int = Field(
+        default=4096, description="Maximum bytes of each body attached to a span."
+    )
 
 
 class ObservabilityConfig(BaseModel):
@@ -305,34 +423,83 @@ class ObservabilityConfig(BaseModel):
 class TempUploadConfig(BaseModel):
     """Temporary upload configuration."""
 
-    default_mode: Literal["local", "shared"] = "local"
-    shared_max_size_bytes: int = 512 * 1024 * 1024
-    ttl_seconds: int = Field(12 * 60 * 60, ge=0)
+    default_mode: Literal["local", "shared"] = Field(
+        default="local",
+        description="Upload mode used when a request does not specify upload_mode.",
+    )
+    shared_max_size_bytes: int = Field(
+        default=512 * 1024 * 1024,
+        description="Maximum size in bytes of one shared-mode upload.",
+    )
+    ttl_seconds: int = Field(
+        12 * 60 * 60,
+        ge=0,
+        description="Seconds before shared uploads are cleaned up; 0 disables expiry.",
+    )
     # When True, shared-upload cleanup also removes directories whose names are
     # not valid upload ids (missing/garbled `<ms-ts>-<uuid>` format). Off by
     # default so a malformed entry never triggers an unexpected delete; enable
     # to reclaim junk directories that would otherwise be skipped forever.
-    cleanup_invalid_dirs: bool = False
+    cleanup_invalid_dirs: bool = Field(
+        default=False,
+        description="Also delete shared-upload directories whose names are not valid upload ids.",
+    )
 
 
 class ToolOutputExternalizationConfig(BaseModel):
     """External storage controls for oversized tool outputs."""
 
-    enabled: bool = True
-    threshold_chars: int = 20_000
-    preview_chars: int = 2_000
-    assistant_turn_inline_budget_chars: int = 100_000
-    assistant_turn_preview_budget_chars: int = 10_000
-    min_preview_chars: int = 1_000
-    aggregate_selection_strategy: Literal["largest_first"] = "largest_first"
-    failure_mode: Literal["reject", "preserve_raw", "preview_only"] = "preserve_raw"
+    enabled: bool = Field(
+        default=True,
+        description="Store oversized tool outputs outside the session and keep a preview inline.",
+    )
+    threshold_chars: int = Field(
+        default=20_000,
+        description="Tool outputs longer than this many characters are externalized.",
+    )
+    preview_chars: int = Field(
+        default=2_000,
+        description="Characters of an externalized output kept inline as a preview.",
+    )
+    assistant_turn_inline_budget_chars: int = Field(
+        default=100_000,
+        description=(
+            "Total inline tool-output characters allowed per assistant turn; above it, "
+            "more outputs are externalized."
+        ),
+    )
+    assistant_turn_preview_budget_chars: int = Field(
+        default=10_000,
+        description="Preview characters shared by all externalized outputs of one assistant turn.",
+    )
+    min_preview_chars: int = Field(
+        default=1_000,
+        description="Lower bound of each preview when the turn preview budget is split.",
+    )
+    aggregate_selection_strategy: Literal["largest_first"] = Field(
+        default="largest_first",
+        description="Order in which outputs are externalized to meet the turn budget.",
+    )
+    failure_mode: Literal["reject", "preserve_raw", "preview_only"] = Field(
+        default="preserve_raw",
+        description=(
+            "Behavior when externalization fails: reject the write, keep the raw output, "
+            "or keep only the preview."
+        ),
+    )
 
 
 class AccountStoreConfig(BaseModel):
     """Startup-only selection of the complete account store provider."""
 
-    provider: str = "file"
-    params: Dict[str, Any] = Field(default_factory=dict)
+    provider: str = Field(
+        default="file",
+        description="Account store backend: file, mysql or redis_mysql (read at startup only).",
+    )
+    params: Dict[str, Any] = Field(
+        default_factory=dict,
+        description="Backend-specific connection parameters for the account store.",
+    )
 
     @field_validator("provider")
     @classmethod
@@ -347,9 +514,11 @@ class AccountStoreConfig(BaseModel):
 
 
 class ServerConfig(BaseModel):
-    host: str = "127.0.0.1"
-    port: int = 1933
-    workers: int = 1
+    """OpenViking HTTP server configuration."""
+
+    host: str = Field(default="127.0.0.1", description="Address the HTTP server binds to.")
+    port: int = Field(default=1933, description="Port the HTTP server listens on.")
+    workers: int = Field(default=1, description="Number of uvicorn worker processes.")
     executor_threads: int = Field(
         default=0,
         ge=0,
@@ -366,27 +535,74 @@ class ServerConfig(BaseModel):
     # WithMaxIdleConnDuration(1*time.Minute)); otherwise the server may close
     # connections the client still believes are reusable, causing sporadic
     # connection-reset / EOF errors.
-    timeout_keep_alive: int = 5
-    auth_mode: Optional[str] = None  # If None, auto-detect based on root_api_key
-    root_api_key: Optional[str] = None
+    timeout_keep_alive: int = Field(
+        default=5,
+        description=(
+            "Seconds an idle HTTP keep-alive connection stays open; set above the idle "
+            "lifetime of upstream clients or load balancers."
+        ),
+    )
+    auth_mode: Optional[str] = Field(
+        default=None,
+        description=(
+            "Authentication mode (api_key, trusted, dev, oidc, ldap); unset means api_key "
+            "when root_api_key is set, otherwise dev."
+        ),
+    )  # If None, auto-detect based on root_api_key
+    root_api_key: Optional[str] = Field(
+        default=None,
+        description="Root administrator API key; setting it enables api_key mode by default.",
+    )
     # OIDC/LDAP authentication configuration
     oidc: Optional[OIDCConfig] = None
     ldap: Optional[LDAPConfig] = None
-    profile_enabled: bool = False
-    cors_origins: List[str] = Field(default_factory=lambda: ["*"])
-    with_bot: bool = False  # Enable Bot API proxy to Vikingbot
-    bot_api_url: str = "http://localhost:18790"  # Vikingbot OpenAPIChannel URL (default port)
-    encryption_enabled: bool = False  # Whether file-level AES encryption is enabled
-    api_key_hashing_enabled: bool = False  # Whether API key Argon2id hashing is enabled (default: false, rely on file encryption)
+    profile_enabled: bool = Field(
+        default=False,
+        description="Allow per-request cProfile output via the ?profile= query parameter.",
+    )
+    cors_origins: List[str] = Field(
+        default_factory=lambda: ["*"],
+        description='Origins allowed by CORS; ["*"] allows any origin.',
+    )
+    with_bot: bool = Field(
+        default=False, description="Enable the Bot API proxy to VikingBot."
+    )  # Enable Bot API proxy to Vikingbot
+    bot_api_url: str = Field(
+        default="http://localhost:18790",
+        description="VikingBot OpenAPIChannel URL used by the Bot API proxy.",
+    )  # Vikingbot OpenAPIChannel URL (default port)
+    encryption_enabled: bool = Field(
+        default=False, description="Enable file-level AES encryption of stored data."
+    )  # Whether file-level AES encryption is enabled
+    api_key_hashing_enabled: bool = Field(
+        default=False,
+        description="Store API keys as Argon2id hashes instead of relying on file encryption.",
+    )  # Whether API key Argon2id hashing is enabled (default: false, rely on file encryption)
     # When true, poll the shared key store and reload the in-memory index on change so
     # read replicas pick up writer-side user add/rotate/remove. Default off (single writer).
-    api_key_watch_enabled: bool = False
+    api_key_watch_enabled: bool = Field(
+        default=False,
+        description=(
+            "Poll the shared key store and reload on change so read replicas see "
+            "user add/rotate/remove."
+        ),
+    )
     # Poll interval; each check only stats registry files and reads fully on change.
-    api_key_watch_interval_seconds: float = 30.0
+    api_key_watch_interval_seconds: float = Field(
+        default=30.0, description="Seconds between key store change checks."
+    )
     account_store: AccountStoreConfig = Field(default_factory=AccountStoreConfig)
     # Trusted-mode identity registration is batched in memory; 0 disables it.
-    trusted_identity_flush_interval_seconds: float = Field(300.0, ge=0)
-    trusted_identity_pending_max_size: int = Field(10_000, gt=0)
+    trusted_identity_flush_interval_seconds: float = Field(
+        300.0,
+        ge=0,
+        description="Seconds between flushes of batched trusted-mode identity registrations; 0 disables batching.",
+    )
+    trusted_identity_pending_max_size: int = Field(
+        10_000,
+        gt=0,
+        description="Maximum trusted-mode identities buffered before a flush.",
+    )
     observability: ObservabilityConfig = Field(default_factory=ObservabilityConfig)
     usage_reporter: UsageReporterConfig = Field(default_factory=UsageReporterConfig)
     # Built-in Redis TTL; disabled unless explicitly configured.
@@ -396,8 +612,17 @@ class ServerConfig(BaseModel):
     # resolution chain: env var > this field > X-Forwarded-Host/Proto > Host header
     # > listen-address fallback. Set this (or the env var) when the server runs
     # behind a reverse proxy that does not forward X-Forwarded-* headers.
-    public_base_url: Optional[str] = None
-    upload_signed_ttl_seconds: int = 600
+    public_base_url: Optional[str] = Field(
+        default=None,
+        description=(
+            "Public base URL used in MCP upload instructions; set when a reverse proxy "
+            "does not forward X-Forwarded-* headers."
+        ),
+    )
+    upload_signed_ttl_seconds: int = Field(
+        default=600,
+        description="Validity in seconds of signed upload/download URLs issued by MCP tools.",
+    )
     temp_upload: TempUploadConfig = Field(default_factory=TempUploadConfig)
     user_config_defaults: UserConfigDefaults = Field(default_factory=UserConfigDefaults)
     agent_evolution: AgentEvolutionConfig = Field(default_factory=AgentEvolutionConfig)

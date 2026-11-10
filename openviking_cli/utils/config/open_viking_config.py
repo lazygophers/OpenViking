@@ -76,13 +76,32 @@ def _get_config_logger():
 class ConnectorConfig(BaseModel):
     """Configuration for external Connector service."""
 
-    enable: bool = False
-    connector: str = ""
-    tracker: str = ""
-    auth: str = ""
-    timeout_seconds: int = 3600
-    poll_interval_ms: int = 5000
-    allowed_add_types: List[str] = Field(default_factory=lambda: ["tos"])
+    enable: bool = Field(
+        default=False,
+        description="Hand matching add_resource requests to the external Connector service.",
+    )
+    connector: str = Field(
+        default="",
+        description="Connector document-add endpoint URL (with scheme); required when enabled.",
+    )
+    tracker: str = Field(
+        default="",
+        description="Connector task-status endpoint URL (with scheme); required when enabled.",
+    )
+    auth: str = Field(
+        default="",
+        description="HTTP(S) credential endpoint URL (Feishu-compatible /oauth/access_token or /credential/resolve).",
+    )
+    timeout_seconds: int = Field(
+        default=3600, description="Maximum seconds to wait for a Connector task to finish."
+    )
+    poll_interval_ms: int = Field(
+        default=5000, description="Interval in milliseconds between Connector task status polls."
+    )
+    allowed_add_types: List[str] = Field(
+        default_factory=lambda: ["tos"],
+        description="Source types delegated to the Connector (e.g. tos).",
+    )
 
     @model_validator(mode="after")
     def _validate(self) -> "ConnectorConfig":
@@ -139,17 +158,40 @@ class ConnectorConfig(BaseModel):
 class ParserApiConfig(BaseModel):
     """Configuration for the Understanding files/responses API."""
 
-    enable: bool = False
-    extensions: List[str] = Field(default_factory=list)
-    host: str = ""
-    api_key: str = ""
-    enable_feishu_url: bool = False
-    enable_resumable_upload: bool = False
-    upload_simple_max_bytes: int = 512 * 1024 * 1024
-    upload_part_size_bytes: int = 8 * 1024 * 1024
-    http_timeout_seconds: float = 10.0
-    response_timeout_seconds: int = 1800
-    poll_interval_ms: int = 3000
+    enable: bool = Field(
+        default=False, description="Use the external Understanding API for matching files."
+    )
+    extensions: List[str] = Field(
+        default_factory=list,
+        description="File extensions (without dot) sent to the Understanding API.",
+    )
+    host: str = Field(
+        default="", description="Understanding API base URL (with scheme); required when enabled."
+    )
+    api_key: str = Field(default="", description="Understanding API key; required when enabled.")
+    enable_feishu_url: bool = Field(
+        default=False, description="Also send Feishu/Lark document URLs to the Understanding API."
+    )
+    enable_resumable_upload: bool = Field(
+        default=False,
+        description="Use multipart resumable upload for files larger than upload_simple_max_bytes.",
+    )
+    upload_simple_max_bytes: int = Field(
+        default=512 * 1024 * 1024, description="Largest file in bytes uploaded in a single request."
+    )
+    upload_part_size_bytes: int = Field(
+        default=8 * 1024 * 1024, description="Part size in bytes for resumable uploads."
+    )
+    http_timeout_seconds: float = Field(
+        default=10.0,
+        description="Timeout in seconds for each HTTP request to the Understanding API.",
+    )
+    response_timeout_seconds: int = Field(
+        default=1800, description="Maximum seconds to wait for an Understanding result."
+    )
+    poll_interval_ms: int = Field(
+        default=3000, description="Interval in milliseconds between Understanding result polls."
+    )
 
     @model_validator(mode="after")
     def _normalize_and_validate(self) -> "ParserApiConfig":
@@ -198,13 +240,23 @@ class ParserRuntimeConfig(BaseModel):
 class CompileApiConfig(BaseModel):
     """Configuration for the external Compile task API."""
 
-    base_url: str = ""
-    gateway_token: str = ""
-    http_timeout_seconds: float = 10.0
-    poll_interval_ms: int = 30000
+    base_url: str = Field(default="", description="Compile task API base URL (with scheme).")
+    gateway_token: str = Field(
+        default="", description="Token sent as X-Gateway-Token to the Compile API."
+    )
+    http_timeout_seconds: float = Field(
+        default=10.0, description="Timeout in seconds for each Compile API request."
+    )
+    poll_interval_ms: int = Field(
+        default=30000, description="Interval in milliseconds between Compile task status polls."
+    )
     # Run Redis-backed Compile scheduling on this instance.
-    scheduler_enabled: bool = False
-    scheduler_backend: Literal["redis"] = "redis"
+    scheduler_enabled: bool = Field(
+        default=False, description="Run Redis-backed Compile scheduling on this instance."
+    )
+    scheduler_backend: Literal["redis"] = Field(
+        default="redis", description="Compile scheduler backend (only redis)."
+    )
 
     @model_validator(mode="after")
     def _validate(self) -> "CompileApiConfig":
@@ -221,9 +273,17 @@ class CompileApiConfig(BaseModel):
 class RuntimeConfigSettings(BaseModel):
     """Startup selection of the runtime config source."""
 
-    source: str = "file"
-    module: Optional[str] = None
-    params: Dict[str, Any] = Field(default_factory=dict)
+    source: str = Field(
+        default="file",
+        description="Runtime config source name: file, memory, or one registered by a plugin.",
+    )
+    module: Optional[str] = Field(
+        default=None,
+        description="Python module imported at startup to register a custom config source.",
+    )
+    params: Dict[str, Any] = Field(
+        default_factory=dict, description="Parameters passed to the config source."
+    )
 
 
 class OpenVikingConfig(BaseModel):

@@ -8,9 +8,11 @@ scattered across different modules. All configurations inherit from ParserConfig
 and can be loaded from ov.conf files.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Optional, Union
+
+from pydantic import ConfigDict
 
 from openviking_cli.utils.logger import get_logger
 
@@ -35,14 +37,41 @@ class ParserConfig:
             Markdown table row may remain intact to preserve table semantics.
     """
 
-    enabled: bool = True
-    max_content_length: int = 100000
-    encoding: str = "utf-8"
+    enabled: bool = field(
+        default=True,
+        metadata={
+            "description": "Whether this parser is enabled; currently honored only by anydoc."
+        },
+    )
+    max_content_length: int = field(
+        default=100000,
+        metadata={
+            "description": "Maximum content length to process, in characters. Not currently applied."
+        },
+    )
+    encoding: str = field(
+        default="utf-8", metadata={"description": "Default file encoding. Not currently applied."}
+    )
 
     # Smart splitting configuration
-    max_section_size: int = 2048  # Legacy compatibility; splitting uses max_section_chars
-    section_size_flexibility: float = 0.3  # Allow 30% overflow to maintain coherence
-    max_section_chars: int = 2000  # Target character limit per section
+    max_section_size: int = field(
+        default=2048,
+        metadata={
+            "description": "Deprecated: legacy option, ignored; splitting uses max_section_chars."
+        },
+    )  # Legacy compatibility; splitting uses max_section_chars
+    section_size_flexibility: float = field(
+        default=0.3,
+        metadata={
+            "description": "Allowed section overflow ratio (0.0-1.0) to keep content coherent. Not currently applied."
+        },
+    )  # Allow 30% overflow to maintain coherence
+    max_section_chars: int = field(
+        default=2000,
+        metadata={
+            "description": "Target character limit per section; a single oversized Markdown table row may stay intact."
+        },
+    )  # Target character limit per section
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "ParserConfig":
@@ -144,20 +173,45 @@ class PDFConfig(ParserConfig):
         mineru_bodys: Additional MinerU API multipart form fields
     """
 
-    strategy: str = "auto"  # "local" | "mineru" | "auto"
+    strategy: str = field(
+        default="auto",
+        metadata={
+            "description": "PDF parsing strategy: local (pdfplumber), mineru (remote MinerU API), or auto (local, then MinerU)."
+        },
+    )  # "local" | "mineru" | "auto"
 
     # MinerU API configuration
-    mineru_endpoint: Optional[str] = None  # API endpoint URL
-    mineru_timeout: float = 300.0  # Request timeout in seconds (5 minutes)
-    mineru_bodys: Optional[dict] = None  # Additional API multipart form fields
+    mineru_endpoint: Optional[str] = field(
+        default=None,
+        metadata={"description": "MinerU API endpoint URL; required when strategy is mineru."},
+    )  # API endpoint URL
+    mineru_timeout: float = field(
+        default=300.0, metadata={"description": "MinerU request timeout in seconds."}
+    )  # Request timeout in seconds (5 minutes)
+    mineru_bodys: Optional[dict] = field(
+        default=None,
+        metadata={"description": "Additional multipart form fields sent to the MinerU API."},
+    )  # Additional API multipart form fields
 
     # Heading detection configuration
-    heading_detection: str = "auto"  # "bookmarks" | "font" | "auto" | "none"
-    font_heading_min_delta: float = 1.5  # Minimum font size delta from body text (pt)
-    max_heading_levels: int = 4  # Maximum heading levels for font analysis
+    heading_detection: str = field(
+        default="auto",
+        metadata={"description": "Heading detection method: bookmarks, font, auto, or none."},
+    )  # "bookmarks" | "font" | "auto" | "none"
+    font_heading_min_delta: float = field(
+        default=1.5,
+        metadata={
+            "description": "Minimum font size difference from body text (pt) for a line to count as a heading."
+        },
+    )  # Minimum font size delta from body text (pt)
+    max_heading_levels: int = field(
+        default=4, metadata={"description": "Maximum heading levels derived from font analysis."}
+    )  # Maximum heading levels for font analysis
 
     # Image extraction configuration
-    image_resolution: int = 300  # Rendering DPI for extracted image regions
+    image_resolution: int = field(
+        default=300, metadata={"description": "Rendering DPI for extracted image regions."}
+    )  # Rendering DPI for extracted image regions
 
     def validate(self) -> None:
         """
@@ -202,10 +256,21 @@ class CodeHostingConfig(ParserConfig):
     """
 
     # Code hosting platform configuration
-    code_hosting_domains: list = None
-    github_domains: list = None
-    gitlab_domains: list = None
-    azure_devops_domains: list = None
+    code_hosting_domains: list = field(
+        default=None,
+        metadata={
+            "description": "Code hosting domains whose repository URLs are treated as code repositories."
+        },
+    )
+    github_domains: list = field(
+        default=None, metadata={"description": "Domains recognized as GitHub."}
+    )
+    gitlab_domains: list = field(
+        default=None, metadata={"description": "Domains recognized as GitLab."}
+    )
+    azure_devops_domains: list = field(
+        default=None, metadata={"description": "Domains recognized as Azure DevOps."}
+    )
 
     def __post_init__(self):
         """Initialize default values for mutable fields."""
@@ -251,16 +316,64 @@ class CodeConfig(CodeHostingConfig):
         github_raw_domain: Domain for GitHub raw content (raw.githubusercontent.com)
     """
 
-    extract_functions: bool = True
-    extract_classes: bool = True
-    extract_imports: bool = True
-    include_comments: bool = True
-    max_line_length: int = 1000
-    language_hint: Optional[str] = None
-    max_token_limit: int = 50000  # Maximum tokens to process per file
-    truncation_strategy: str = "head"  # "head", "tail", or "balanced"
-    warn_on_truncation: bool = True
-    github_raw_domain: str = "raw.githubusercontent.com"
+    extract_functions: bool = field(
+        default=True,
+        metadata={
+            "description": "Deprecated: legacy compatibility field, ignored by the fixed code skeleton route."
+        },
+    )
+    extract_classes: bool = field(
+        default=True,
+        metadata={
+            "description": "Deprecated: legacy compatibility field, ignored by the fixed code skeleton route."
+        },
+    )
+    extract_imports: bool = field(
+        default=True,
+        metadata={
+            "description": "Deprecated: legacy compatibility field, ignored by the fixed code skeleton route."
+        },
+    )
+    include_comments: bool = field(
+        default=True,
+        metadata={
+            "description": "Deprecated: legacy compatibility field, ignored by the fixed code skeleton route."
+        },
+    )
+    max_line_length: int = field(
+        default=1000,
+        metadata={
+            "description": "Deprecated: legacy compatibility field, ignored by the fixed code skeleton route."
+        },
+    )
+    language_hint: Optional[str] = field(
+        default=None,
+        metadata={
+            "description": "Deprecated: legacy compatibility field, ignored by the fixed code skeleton route."
+        },
+    )
+    max_token_limit: int = field(
+        default=50000,
+        metadata={
+            "description": "Deprecated: legacy compatibility field, ignored by the fixed code skeleton route."
+        },
+    )  # Maximum tokens to process per file
+    truncation_strategy: str = field(
+        default="head",
+        metadata={
+            "description": "Deprecated: legacy compatibility field, ignored by the fixed code skeleton route."
+        },
+    )  # "head", "tail", or "balanced"
+    warn_on_truncation: bool = field(
+        default=True,
+        metadata={
+            "description": "Deprecated: legacy compatibility field, ignored by the fixed code skeleton route."
+        },
+    )
+    github_raw_domain: str = field(
+        default="raw.githubusercontent.com",
+        metadata={"description": "Domain serving raw GitHub file content."},
+    )
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "CodeConfig":
@@ -317,16 +430,47 @@ class ImageConfig(ParserConfig):
         large_image_threshold_dimension: Dimension threshold for large image detection
     """
 
-    enable_ocr: bool = False
-    enable_vlm: bool = True
-    ocr_lang: str = "eng"
-    vlm_model: Optional[str] = None
-    preview_max_dimension: int = 2048
+    enable_ocr: bool = field(
+        default=False,
+        metadata={"description": "Whether to extract text with OCR. Not currently applied."},
+    )
+    enable_vlm: bool = field(
+        default=True,
+        metadata={
+            "description": "Whether to use a VLM for visual understanding. Not currently applied."
+        },
+    )
+    ocr_lang: str = field(
+        default="eng",
+        metadata={"description": "OCR language (e.g. chi_sim, eng). Not currently applied."},
+    )
+    vlm_model: Optional[str] = field(
+        default=None, metadata={"description": "VLM model used for images. Not currently applied."}
+    )
+    preview_max_dimension: int = field(
+        default=2048,
+        metadata={"description": "Maximum width/height in pixels of the resized image preview."},
+    )
     # Large image processing settings
-    max_file_size_mb: float = 10.0  # 10 MB
-    max_tile_dimension_px: int = 2048  # 2048 pixels
-    tile_overlap_px: int = 2  # 2 pixels
-    large_image_threshold_dimension: int = 4096  # 4096 pixels
+    max_file_size_mb: float = field(
+        default=10.0,
+        metadata={
+            "description": "File size in MB above which an image is processed as a large image (tiled)."
+        },
+    )  # 10 MB
+    max_tile_dimension_px: int = field(
+        default=2048,
+        metadata={"description": "Maximum width/height in pixels of each large-image tile."},
+    )  # 2048 pixels
+    tile_overlap_px: int = field(
+        default=2, metadata={"description": "Pixels of overlap between adjacent tiles."}
+    )  # 2 pixels
+    large_image_threshold_dimension: int = field(
+        default=4096,
+        metadata={
+            "description": "Width or height in pixels above which an image is processed as a large image."
+        },
+    )  # 4096 pixels
 
     def validate(self) -> None:
         """
@@ -363,10 +507,24 @@ class AudioConfig(ParserConfig):
         extract_metadata: Whether to extract audio metadata
     """
 
-    enable_transcription: bool = True
-    transcription_model: str = "whisper-large-v3"
-    language: Optional[str] = None
-    extract_metadata: bool = True
+    enable_transcription: bool = field(
+        default=True,
+        metadata={"description": "Whether to transcribe speech to text. Not currently applied."},
+    )
+    transcription_model: str = field(
+        default="whisper-large-v3",
+        metadata={
+            "description": "Speech transcription model (e.g. whisper-large-v3). Not currently applied."
+        },
+    )
+    language: Optional[str] = field(
+        default=None,
+        metadata={"description": "Audio language; empty means auto-detect. Not currently applied."},
+    )
+    extract_metadata: bool = field(
+        default=True,
+        metadata={"description": "Whether to extract audio metadata. Not currently applied."},
+    )
 
     def validate(self) -> None:
         """
@@ -396,11 +554,28 @@ class VideoConfig(ParserConfig):
         max_duration: Maximum video duration to process (seconds)
     """
 
-    extract_frames: bool = True
-    frame_interval: float = 10.0
-    enable_transcription: bool = True
-    enable_vlm_description: bool = False
-    max_duration: float = 3600.0  # 1 hour
+    extract_frames: bool = field(
+        default=True,
+        metadata={"description": "Whether to extract key frames. Not currently applied."},
+    )
+    frame_interval: float = field(
+        default=10.0,
+        metadata={"description": "Seconds between extracted frames. Not currently applied."},
+    )
+    enable_transcription: bool = field(
+        default=True,
+        metadata={"description": "Whether to transcribe the audio track. Not currently applied."},
+    )
+    enable_vlm_description: bool = field(
+        default=False,
+        metadata={"description": "Whether to describe scenes with a VLM. Not currently applied."},
+    )
+    max_duration: float = field(
+        default=3600.0,
+        metadata={
+            "description": "Maximum video duration to process, in seconds. Not currently applied."
+        },
+    )  # 1 hour
 
     def validate(self) -> None:
         """
@@ -435,10 +610,28 @@ class MarkdownConfig(ParserConfig):
         max_heading_depth: Maximum heading depth to include in structure
     """
 
-    preserve_links: bool = True
-    extract_frontmatter: bool = False
-    include_metadata: bool = True
-    max_heading_depth: int = 3
+    preserve_links: bool = field(
+        default=True,
+        metadata={
+            "description": "Whether to keep hyperlinks in the output. Not currently applied."
+        },
+    )
+    extract_frontmatter: bool = field(
+        default=False,
+        metadata={
+            "description": "Remove YAML frontmatter from the stored body; it is parsed into metadata either way but that metadata is not persisted."
+        },
+    )
+    include_metadata: bool = field(
+        default=True,
+        metadata={"description": "Whether to include file metadata. Not currently applied."},
+    )
+    max_heading_depth: int = field(
+        default=3,
+        metadata={
+            "description": "Maximum heading depth included in the structure. Not currently applied."
+        },
+    )
 
     def validate(self) -> None:
         """
@@ -459,7 +652,12 @@ class MarkdownConfig(ParserConfig):
 class AnydocConfig(ParserConfig):
     """Configuration for the shared anydoc Office converter."""
 
-    max_table_rows: int = 1000
+    max_table_rows: int = field(
+        default=1000,
+        metadata={
+            "description": "Maximum rows rendered per table in Office conversion; extra rows are truncated. 0 means unlimited."
+        },
+    )
 
     def validate(self) -> None:
         super().validate()
@@ -479,10 +677,26 @@ class HTMLConfig(ParserConfig):
         extract_metadata: Whether to extract metadata (title, description)
     """
 
-    extract_text_only: bool = False
-    preserve_structure: bool = True
-    clean_html: bool = True
-    extract_metadata: bool = True
+    extract_text_only: bool = field(
+        default=False,
+        metadata={"description": "Whether to extract only text content. Not currently applied."},
+    )
+    preserve_structure: bool = field(
+        default=True,
+        metadata={"description": "Whether to preserve HTML structure. Not currently applied."},
+    )
+    clean_html: bool = field(
+        default=True,
+        metadata={
+            "description": "Whether to strip HTML tags and attributes. Not currently applied."
+        },
+    )
+    extract_metadata: bool = field(
+        default=True,
+        metadata={
+            "description": "Whether to extract page metadata (title, description). Not currently applied."
+        },
+    )
 
     def validate(self) -> None:
         """
@@ -509,10 +723,26 @@ class TextConfig(ParserConfig):
         preserve_line_breaks: Whether to preserve original line breaks
     """
 
-    detect_language: bool = True
-    split_by_paragraphs: bool = True
-    max_paragraph_length: int = 1000
-    preserve_line_breaks: bool = False
+    detect_language: bool = field(
+        default=True,
+        metadata={
+            "description": "Whether to detect the text language automatically. Not currently applied."
+        },
+    )
+    split_by_paragraphs: bool = field(
+        default=True,
+        metadata={"description": "Whether to split text by paragraphs. Not currently applied."},
+    )
+    max_paragraph_length: int = field(
+        default=1000,
+        metadata={
+            "description": "Maximum paragraph length before splitting. Not currently applied."
+        },
+    )
+    preserve_line_breaks: bool = field(
+        default=False,
+        metadata={"description": "Whether to keep original line breaks. Not currently applied."},
+    )
 
     def validate(self) -> None:
         """
@@ -544,14 +774,31 @@ class FeishuConfig(ParserConfig):
         request_timeout: HTTP request timeout in seconds
     """
 
-    app_id: str = ""
-    app_secret: str = ""
-    domain: str = "https://open.feishu.cn"
-    max_rows_per_sheet: int = 1000
-    max_records_per_table: int = 1000
-    download_images: bool = True
-    request_timeout: float = (
-        30.0  # TODO: not yet passed to lark-oapi client, reserved for future use
+    app_id: str = field(
+        default="",
+        metadata={"description": "Feishu/Lark app ID (or FEISHU_APP_ID environment variable)."},
+    )
+    app_secret: str = field(
+        default="",
+        metadata={
+            "description": "Feishu/Lark app secret (or FEISHU_APP_SECRET environment variable)."
+        },
+    )
+    domain: str = field(
+        default="https://open.feishu.cn", metadata={"description": "Feishu/Lark Open API base URL."}
+    )
+    max_rows_per_sheet: int = field(
+        default=1000, metadata={"description": "Maximum rows read from each spreadsheet sheet."}
+    )
+    max_records_per_table: int = field(
+        default=1000, metadata={"description": "Maximum records read from each Bitable table."}
+    )
+    download_images: bool = field(
+        default=True, metadata={"description": "Whether to download images embedded in documents."}
+    )
+    request_timeout: float = field(
+        default=30.0,  # TODO: not yet passed to lark-oapi client, reserved for future use
+        metadata={"description": "HTTP request timeout in seconds. Not currently applied."},
     )
 
     def __post_init__(self) -> None:
@@ -610,10 +857,30 @@ class DirectoryConfig(ParserConfig):
             directory imports in one service event loop.
     """
 
-    preserve_structure: bool = True
-    max_files: Optional[int] = None
-    max_depth: int = 10
-    max_concurrent: int = 4
+    preserve_structure: bool = field(
+        default=True,
+        metadata={
+            "description": "Keep the relative directory hierarchy when adding a directory; false flattens files under the resource root."
+        },
+    )
+    max_files: Optional[int] = field(
+        default=None,
+        metadata={
+            "description": "Maximum files admitted by one Understanding or Feishu directory import; empty means unlimited."
+        },
+    )
+    max_depth: int = field(
+        default=10,
+        metadata={
+            "description": "Maximum nested directory depth below an Understanding directory import root."
+        },
+    )
+    max_concurrent: int = field(
+        default=4,
+        metadata={
+            "description": "Maximum concurrent Understanding jobs shared by all directory imports in one service event loop."
+        },
+    )
 
     def validate(self) -> None:
         """Validate directory resource and concurrency limits."""
@@ -656,15 +923,40 @@ class WebFeedConfig(ParserConfig):
         suggest_timeout: Hard timeout (seconds) for that single-page probe.
     """
 
-    max_pages: int = 200
-    max_concurrency: int = 5
-    request_timeout: float = 30.0
-    politeness_delay: float = 0.2
-    same_host_only: bool = True
-    respect_robots: bool = True
-    max_depth: int = 2
-    suggest_feed: bool = True
-    suggest_timeout: float = 2.5
+    max_pages: int = field(
+        default=200, metadata={"description": "Maximum pages mirrored per site."}
+    )
+    max_concurrency: int = field(
+        default=5, metadata={"description": "Maximum concurrent page fetches."}
+    )
+    request_timeout: float = field(
+        default=30.0, metadata={"description": "Per-request timeout in seconds."}
+    )
+    politeness_delay: float = field(
+        default=0.2, metadata={"description": "Delay in seconds before each page fetch."}
+    )
+    same_host_only: bool = field(
+        default=True, metadata={"description": "Only ingest URLs on the same host as the feed."}
+    )
+    respect_robots: bool = field(
+        default=True,
+        metadata={
+            "description": "Honor robots.txt Disallow rules (and discover sitemaps from it)."
+        },
+    )
+    max_depth: int = field(
+        default=2,
+        metadata={"description": "Maximum recursion depth when following sitemap index entries."},
+    )
+    suggest_feed: bool = field(
+        default=True,
+        metadata={
+            "description": "When adding a single page, probe for a sitemap/RSS and append a whole-site ingestion hint (never crawls automatically)."
+        },
+    )
+    suggest_timeout: float = field(
+        default=2.5, metadata={"description": "Timeout in seconds for that single-page feed probe."}
+    )
 
     def validate(self) -> None:
         """Validate web feed configuration."""
@@ -693,6 +985,8 @@ class SemanticConfig:
     SemanticProcessor pipeline.
     """
 
+    __pydantic_config__ = ConfigDict(use_attribute_docstrings=True)
+
     max_file_content_chars: int = 30000
     """Maximum characters of file content sent to LLM for summary generation."""
 
@@ -719,10 +1013,10 @@ class SemanticConfig:
     """Maximum characters for generated overviews."""
 
     memory_chunk_chars: int = 2000
-    """Legacy setting retained for configuration compatibility; memory vectors are not chunked."""
+    """Deprecated: legacy setting retained for configuration compatibility; memory vectors are not chunked."""
 
     memory_chunk_overlap: int = 200
-    """Legacy setting retained for configuration compatibility; unused by memory vectorization."""
+    """Deprecated: legacy setting retained for configuration compatibility; unused by memory vectorization."""
 
     def __post_init__(self):
         if self.overview_sample_limit <= 0:

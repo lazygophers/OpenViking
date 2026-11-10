@@ -125,11 +125,26 @@ def resolve_opengauss_index_spec(index_type: str) -> tuple[str, Optional[str]]:
 class OpenGaussIndexConfig(BaseModel):
     """Canonical adapter options; database-specific numerical limits belong to DataVec."""
 
-    index_type: str = "hnsw"
-    build_params: Dict[str, Any] = Field(default_factory=dict)
-    search_params: Dict[str, Any] = Field(default_factory=dict)
-    parallel_workers: StrictInt = Field(default=0, ge=0)
-    maintenance_work_mem_mb: StrictInt = Field(default=64, gt=0)
+    index_type: str = Field(
+        default="hnsw",
+        description="DataVec vector index type: hnsw, ivf or diskann, optionally with a quantization suffix such as -pq.",
+    )
+    build_params: Dict[str, Any] = Field(
+        default_factory=dict, description="Index build parameters passed to DataVec."
+    )
+    search_params: Dict[str, Any] = Field(
+        default_factory=dict, description="Index search parameters passed to DataVec."
+    )
+    parallel_workers: StrictInt = Field(
+        default=0,
+        ge=0,
+        description="Table parallel_workers setting used when building the vector index; 0 resets it to the database default.",
+    )
+    maintenance_work_mem_mb: StrictInt = Field(
+        default=64,
+        gt=0,
+        description="maintenance_work_mem in MB applied while building the vector index.",
+    )
     model_config = {"extra": "forbid"}
 
     @model_validator(mode="before")
@@ -237,9 +252,18 @@ class OpenGaussConfig(OpenGaussIndexConfig):
         ge=1,
         description="Number of shards per distributed collection table.",
     )
-    connection_pool_min_size: int = Field(default=1, ge=1, le=64)
-    connection_pool_max_size: int = Field(default=8, ge=1, le=128)
-    candidate_limit: int = Field(default=1000, ge=1, le=10000)
+    connection_pool_min_size: int = Field(
+        default=1, ge=1, le=64, description="Minimum connections kept in the pool."
+    )
+    connection_pool_max_size: int = Field(
+        default=8, ge=1, le=128, description="Maximum connections in the pool."
+    )
+    candidate_limit: int = Field(
+        default=1000,
+        ge=1,
+        le=10000,
+        description="Maximum candidates retrieved by sparse search before ranking.",
+    )
 
     model_config = {"extra": "forbid"}
 

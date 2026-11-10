@@ -12,19 +12,46 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class ExpiryRedisConfig(BaseModel):
+    """Redis connection used by distributed expiry scheduling."""
+
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
-    mode: Literal["standalone", "cluster"] = "standalone"
-    endpoints: list[str] = Field(default_factory=list)
-    username: str = ""
-    password_env: str = ""
-    password: str = Field(default="", repr=False)
-    tls: bool = False
-    connect_timeout_seconds: float = Field(default=1.0, gt=0)
-    socket_timeout_seconds: float = Field(default=2.0, gt=0)
-    request_budget_seconds: float = Field(default=5.0, gt=0)
-    max_connections: int = Field(default=64, ge=1)
-    max_inflight_requests: int = Field(default=128, ge=1)
+    mode: Literal["standalone", "cluster"] = Field(
+        default="standalone",
+        description="Redis deployment: standalone (exactly one endpoint) or cluster.",
+    )
+    endpoints: list[str] = Field(
+        default_factory=list,
+        description="Redis endpoints as host:port or redis:// / rediss:// URLs, without credentials or paths.",
+    )
+    username: str = Field(default="", description="Redis ACL username.")
+    password_env: str = Field(
+        default="",
+        description="Environment variable holding the Redis password; mutually exclusive with password.",
+    )
+    password: str = Field(
+        default="", repr=False, description="Redis password; mutually exclusive with password_env."
+    )
+    tls: bool = Field(
+        default=False, description="Use TLS (rediss) for endpoints given without a scheme."
+    )
+    connect_timeout_seconds: float = Field(
+        default=1.0, gt=0, description="Redis connection timeout in seconds."
+    )
+    socket_timeout_seconds: float = Field(
+        default=2.0, gt=0, description="Redis socket read/write timeout in seconds."
+    )
+    request_budget_seconds: float = Field(
+        default=5.0,
+        gt=0,
+        description="Total time budget in seconds for one Redis request including retries; must be shorter than owner_renew_interval_seconds.",
+    )
+    max_connections: int = Field(
+        default=64, ge=1, description="Maximum Redis connections in the pool."
+    )
+    max_inflight_requests: int = Field(
+        default=128, ge=1, description="Maximum concurrent in-flight Redis requests."
+    )
 
     @model_validator(mode="after")
     def validate_connection(self) -> "ExpiryRedisConfig":
@@ -77,19 +104,52 @@ class ExpiryRedisConfig(BaseModel):
 class ExpiryConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
-    service_name: str = ""
-    publisher_separate_process: bool = True
-    shard_count: int = Field(default=128, ge=1, le=512)
-    session_consumer_concurrency: int = Field(default=8, ge=1)
-    precision_seconds: Literal[60] = 60
-    owner_ttl_seconds: Literal[120] = 120
-    owner_renew_interval_seconds: Literal[20] = 20
-    scan_batch_size: int = Field(default=128, ge=1, le=4096)
-    cleanup_batch_size: int = Field(default=128, ge=1, le=4096)
-    registry_page_size: int = Field(default=128, ge=1, le=4096)
-    processing_timeout_seconds: int = Field(default=120, ge=1)
-    callback_poll_seconds: float = Field(default=0.5, gt=0)
-    shutdown_timeout_seconds: float = Field(default=30.0, gt=0)
+    service_name: str = Field(
+        default="",
+        description="Service name namespacing the expiry keys in Redis; required when Redis expiry scheduling is enabled.",
+    )
+    publisher_separate_process: bool = Field(
+        default=True,
+        description="Run the expiry publisher in a separate process instead of inside the server.",
+    )
+    shard_count: int = Field(
+        default=128,
+        ge=1,
+        le=512,
+        description="Number of expiry shards distributed across server instances.",
+    )
+    session_consumer_concurrency: int = Field(
+        default=8, ge=1, description="Maximum concurrent session expiry callbacks."
+    )
+    precision_seconds: Literal[60] = Field(
+        default=60, description="Scheduling bucket granularity in seconds (fixed at 60)."
+    )
+    owner_ttl_seconds: Literal[120] = Field(
+        default=120, description="Lifetime in seconds of a shard ownership lease (fixed at 120)."
+    )
+    owner_renew_interval_seconds: Literal[20] = Field(
+        default=20, description="Interval in seconds between shard lease renewals (fixed at 20)."
+    )
+    scan_batch_size: int = Field(
+        default=128, ge=1, le=4096, description="Maximum due items read per scan."
+    )
+    cleanup_batch_size: int = Field(
+        default=128, ge=1, le=4096, description="Maximum published entries cleaned up per batch."
+    )
+    registry_page_size: int = Field(
+        default=128, ge=1, le=4096, description="Page size when listing the callback registry."
+    )
+    processing_timeout_seconds: int = Field(
+        default=120, ge=1, description="Timeout in seconds for processing one expiry callback."
+    )
+    callback_poll_seconds: float = Field(
+        default=0.5, gt=0, description="Polling interval in seconds for new published callbacks."
+    )
+    shutdown_timeout_seconds: float = Field(
+        default=30.0,
+        gt=0,
+        description="Maximum seconds to wait for expiry tasks on startup and shutdown.",
+    )
     redis: ExpiryRedisConfig = Field(default_factory=ExpiryRedisConfig)
 
     def validate_for_runtime(self) -> None:
