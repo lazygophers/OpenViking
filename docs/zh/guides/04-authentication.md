@@ -172,7 +172,6 @@ OIDC Claims: {
     "oidc": {
       "issuer": "https://your-company.okta.com",
       "client_id": "0oabc123def456",
-      "client_secret": "${OIDC_CLIENT_SECRET}",
       "audience": "openviking",
       "jwks_uri": "https://your-company.okta.com/oauth2/v1/keys",
       "token_location": "header",
@@ -180,7 +179,6 @@ OIDC Claims: {
       "token_header_prefix": "Bearer ",
       "identity": {
         "account_id": {
-          "mode": "organization",
           "source": "claim",
           "claim": "tenant_id",
           "prefix": "org-",
@@ -260,12 +258,9 @@ Auth0 的 `auth0|123` 等编号不能直接作为 OpenViking 用户 ID。部署�
       "user_search_filter": "(uid=%s)",
       "user_search_base": "ou=users,dc=your-company,dc=com",
       "username_attribute": "uid",
-      "email_attribute": "mail",
-      "name_attribute": "cn",
       "user_dn_pattern": "uid=%s,ou=users,dc=your-company,dc=com",
       "identity": {
         "account_id": {
-          "mode": "team",
           "source": "dn_attribute",
           "attribute": "ou",
           "prefix": "team-",
@@ -289,6 +284,10 @@ Auth0 的 `auth0|123` 等编号不能直接作为 OpenViking 用户 ID。部署�
   }
 }
 ```
+
+未配置 `identity.user_id` 时，`username_attribute`（默认 `uid`）指定用作 `user_id` 的 LDAP 属性；显式配置的 `identity.user_id` 优先。
+
+`oidc.client_secret`、`ldap.email_attribute`、`ldap.name_attribute` 和 `identity.account_id.mode` 已废弃，认证不读取它们；旧配置里仍写着这些字段时可以正常加载。`account_id` 只由 `source` 及其选项决定。
 
 ### 高级 Mapping 示例
 

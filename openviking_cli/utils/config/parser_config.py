@@ -819,8 +819,8 @@ class FeishuConfig(ParserConfig):
         default=True, metadata={"description": "Whether to download images embedded in documents."}
     )
     request_timeout: float = field(
-        default=30.0,  # TODO: not yet passed to lark-oapi client, reserved for future use
-        metadata={"description": "HTTP request timeout in seconds. Not currently applied."},
+        default=30.0,
+        metadata={"description": "HTTP request timeout in seconds for Feishu/Lark API calls."},
     )
 
     def __post_init__(self) -> None:

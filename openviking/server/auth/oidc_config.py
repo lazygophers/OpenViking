@@ -22,7 +22,7 @@ class OIDCConfig(BaseModel):
     )
     client_secret: Optional[str] = Field(
         default=None,
-        description="OIDC client secret; currently not used by token validation.",
+        description="[Deprecated] OIDC client secret. Ignored by token validation; kept so existing configs load.",
     )
     # Token validation
     audience: Optional[str] = Field(

@@ -65,13 +65,15 @@ class LDAPConfig(BaseModel):
     # Attribute mapping for user info
     username_attribute: str = Field(
         default="uid",
-        description="LDAP attribute holding the username; currently not read (identity mapping decides user_id).",
+        description="LDAP attribute used as user_id when identity.user_id is not configured.",
     )
     email_attribute: str = Field(
-        default="mail", description="LDAP attribute holding the email address; currently not read."
+        default="mail",
+        description="[Deprecated] LDAP email attribute. Ignored; kept so existing configs load.",
     )
     name_attribute: str = Field(
-        default="cn", description="LDAP attribute holding the display name; currently not read."
+        default="cn",
+        description="[Deprecated] LDAP display-name attribute. Ignored; kept so existing configs load.",
     )
     # Direct bind pattern (alternative to search+bind)
     user_dn_pattern: Optional[str] = Field(
@@ -80,6 +82,19 @@ class LDAPConfig(BaseModel):
     )
     # Identity mapping (LDAP-specific defaults: user_id <- uid, role=user)
     identity: IdentityMappingConfig = Field(default_factory=_ldap_default_identity)
+
+    def effective_identity(self) -> IdentityMappingConfig:
+        """Identity mapping with username_attribute as the default user_id source.
+
+        An explicitly configured ``identity.user_id`` takes precedence.
+        """
+        if "identity" in self.model_fields_set and "user_id" in self.identity.model_fields_set:
+            return self.identity
+        # LDAP attribute names are case-insensitive and the plugin lowercases entry keys.
+        user_id = UserMappingConfig(
+            source="attribute", claim=None, attribute=self.username_attribute.lower()
+        )
+        return self.identity.model_copy(update={"user_id": user_id})
 
     @field_validator("host")
     @classmethod

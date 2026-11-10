@@ -197,7 +197,6 @@ Configure OIDC in `ov.conf`:
       "jwks_uri": "https://your-oidc-provider.com/.well-known/jwks.json",
       "identity": {
         "account_id": {
-          "mode": "organization",
           "source": "claim",
           "claim": "tenant_id",
           "prefix": "org-",
@@ -229,7 +228,7 @@ Configure OIDC in `ov.conf`:
 |--------|-------------|
 | `issuer` | OIDC provider issuer URL (required); must exactly match the token's `iss`, including any trailing `/` |
 | `client_id` | OIDC client ID (optional) |
-| `client_secret` | OIDC client secret (optional) |
+| `client_secret` | Deprecated and ignored; token validation uses JWKS keys only. Existing configs that set it still load |
 | `audience` | Audience to validate (optional) |
 | `jwks_uri` | JWKS URL, auto-discovered from issuer by default |
 | `token_location` | Token location: `header` (default) or `query` |
@@ -240,32 +239,32 @@ Configure OIDC in `ov.conf`:
 
 #### Account ID Mapping
 
-Two modes are supported:
+`account_id` is derived from `source` and its options. Two common layouts:
 
-1. **Organization mode** (`mode: "organization"`) - entire organization shares one account
+1. **One account for the whole organization** - map a tenant-wide claim
 
 ```json
 {
   "account_id": {
-    "mode": "organization",
     "source": "claim",
     "claim": "tenant_id"
   }
 }
 ```
 
-2. **Team mode** (`mode: "team"`) - isolation by team
+2. **One account per team** - map a team claim and add a prefix
 
 ```json
 {
   "account_id": {
-    "mode": "team",
     "source": "claim",
     "claim": "department",
     "prefix": "team-"
   }
 }
 ```
+
+The former `mode` field (`team` / `organization`) is deprecated and ignored; existing configs that set it still load.
 
 #### User ID Mapping
 
@@ -405,11 +404,8 @@ LDAP authentication allows using enterprise LDAP servers (Active Directory, Open
       "base_dn": "dc=example,dc=com",
       "user_search_filter": "(uid=%s)",
       "username_attribute": "uid",
-      "email_attribute": "mail",
-      "name_attribute": "cn",
       "identity": {
         "account_id": {
-          "mode": "team",
           "source": "dn_attribute",
           "attribute": "ou",
           "prefix": "team-",
@@ -449,7 +445,6 @@ LDAP authentication allows using enterprise LDAP servers (Active Directory, Open
       "user_dn_pattern": "uid=%s,ou=users,dc=example,dc=com",
       "identity": {
         "account_id": {
-          "mode": "organization",
           "source": "fixed",
           "value": "my-company"
         },
@@ -480,9 +475,9 @@ LDAP authentication allows using enterprise LDAP servers (Active Directory, Open
 | `base_dn` | Base DN for searches (required) |
 | `user_search_filter` | User search filter, default `(uid=%s)` |
 | `user_search_base` | User search base DN, defaults to `base_dn` |
-| `username_attribute` | Username attribute, default `uid` |
-| `email_attribute` | Email attribute, default `mail` |
-| `name_attribute` | Name attribute, default `cn` |
+| `username_attribute` | Attribute used as `user_id` when `identity.user_id` is not configured, default `uid`; an explicit `identity.user_id` takes precedence |
+| `email_attribute` | Deprecated and ignored; existing configs that set it still load |
+| `name_attribute` | Deprecated and ignored; existing configs that set it still load |
 | `user_dn_pattern` | User DN pattern for direct bind |
 
 ### LDAP Identity Mapping
@@ -492,7 +487,6 @@ LDAP authentication allows using enterprise LDAP servers (Active Directory, Open
 ```json
 {
   "account_id": {
-    "mode": "team",
     "source": "dn_attribute",
     "attribute": "ou",
     "prefix": "team-"
@@ -505,7 +499,6 @@ LDAP authentication allows using enterprise LDAP servers (Active Directory, Open
 ```json
 {
   "account_id": {
-    "mode": "team",
     "source": "attribute",
     "attribute": "department",
     "mapping": {

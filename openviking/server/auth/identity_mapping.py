@@ -56,7 +56,7 @@ class AccountMappingConfig(BaseModel):
 
     mode: AccountMode = Field(
         default="organization",
-        description="Account model label (team or organization); currently not read by the identity mapper.",
+        description="[Deprecated] Account model label (team or organization). Ignored; account_id comes from source and its options.",
     )
     # Delegate all other fields to MappingSource
     source: SourceType = Field(

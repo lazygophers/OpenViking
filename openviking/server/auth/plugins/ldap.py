@@ -452,10 +452,10 @@ class LDAPAuthPlugin(AuthPlugin):
 
         self._config = config.ldap
 
-        # LDAPConfig supplies LDAP-specific defaults (user_id <- uid,
-        # fixed USER role) via default_factory, so no fallback is needed
-        # here. Operators can still override via the `identity` config block.
-        self._mapper = IdentityMapper(self._config.identity)
+        # LDAPConfig supplies LDAP-specific defaults (user_id <- username_attribute,
+        # fixed USER role), so no fallback is needed here. Operators can still
+        # override via the `identity` config block.
+        self._mapper = IdentityMapper(self._config.effective_identity())
 
         logger.info("LDAP auth plugin initialized with host=%s", self._config.host)
 

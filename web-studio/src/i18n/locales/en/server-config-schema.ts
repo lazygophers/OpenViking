@@ -482,7 +482,7 @@ const serverConfigSchema = {
     'max_rows_per_sheet': 'Maximum rows read from each spreadsheet sheet.',
     'max_records_per_table': 'Maximum records read from each Bitable table.',
     'download_images': 'Whether to download images embedded in documents.',
-    'request_timeout': 'HTTP request timeout in seconds. Not currently applied.',
+    'request_timeout': 'HTTP request timeout in seconds for Feishu/Lark API calls.',
   },
   'webfeed': {
     '_': 'Whole-site ingestion via sitemap / RSS / Atom feeds',
@@ -792,7 +792,7 @@ const serverConfigSchema = {
         '_': 'Complete identity mapping configuration.',
         'account_id': {
           '_': 'Account ID mapping configuration.',
-          'mode': 'Account model label (team or organization); currently not read by the identity mapper.',
+          'mode': '[Deprecated] Account model label (team or organization). Ignored; account_id comes from source and its options.',
           'source': 'Where the value comes from: claim (OIDC token), attribute (LDAP), dn_attribute (user DN), fixed, or composite.',
           'claim': 'Token claim read when source is claim.',
           'attribute': 'LDAP attribute read when source is attribute; for dn_attribute, the RDN key taken from the user DN (e.g. ou).',
@@ -834,7 +834,7 @@ const serverConfigSchema = {
       },
       'issuer': 'OIDC issuer URL; tokens must carry exactly this iss value.',
       'client_id': 'OIDC client ID; used as the expected audience when audience is unset.',
-      'client_secret': 'OIDC client secret; currently not used by token validation.',
+      'client_secret': '[Deprecated] OIDC client secret. Ignored by token validation; kept so existing configs load.',
       'audience': 'Expected token audience (aud); falls back to client_id.',
       'jwks_uri': 'JWKS URL for signing keys; discovered from .well-known/openid-configuration when unset.',
       'token_location': 'Where the token is read: an HTTP header or the access_token query parameter.',
@@ -847,7 +847,7 @@ const serverConfigSchema = {
         '_': 'Complete identity mapping configuration.',
         'account_id': {
           '_': 'Account ID mapping configuration.',
-          'mode': 'Account model label (team or organization); currently not read by the identity mapper.',
+          'mode': '[Deprecated] Account model label (team or organization). Ignored; account_id comes from source and its options.',
           'source': 'Where the value comes from: claim (OIDC token), attribute (LDAP), dn_attribute (user DN), fixed, or composite.',
           'claim': 'Token claim read when source is claim.',
           'attribute': 'LDAP attribute read when source is attribute; for dn_attribute, the RDN key taken from the user DN (e.g. ou).',
@@ -896,9 +896,9 @@ const serverConfigSchema = {
       'base_dn': 'Base DN of the directory.',
       'user_search_filter': 'User search filter; %s is replaced by the login name.',
       'user_search_base': 'DN under which users are searched; defaults to base_dn.',
-      'username_attribute': 'LDAP attribute holding the username; currently not read (identity mapping decides user_id).',
-      'email_attribute': 'LDAP attribute holding the email address; currently not read.',
-      'name_attribute': 'LDAP attribute holding the display name; currently not read.',
+      'username_attribute': 'LDAP attribute used as user_id when identity.user_id is not configured.',
+      'email_attribute': '[Deprecated] LDAP email attribute. Ignored; kept so existing configs load.',
+      'name_attribute': '[Deprecated] LDAP display-name attribute. Ignored; kept so existing configs load.',
       'user_dn_pattern': 'User DN template for direct bind without a service account, e.g. uid=%s,ou=users,dc=example,dc=com.',
     },
     'account_store': {

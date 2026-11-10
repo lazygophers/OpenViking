@@ -251,7 +251,7 @@ const serverConfigSchema = {
     'max_rows_per_sheet': '每个电子表格工作表读取的最大行数。',
     'max_records_per_table': '跟随 sitemap 索引条目时的最大递归深度。',
     'download_images': '是否下载文档中的图片。',
-    'request_timeout': 'HTTP 请求超时（秒）。当前未生效。',
+    'request_timeout': '飞书/Lark API 请求的 HTTP 超时（秒）。',
   },
   'html': {
     '_': 'HTML 解析配置',
@@ -792,7 +792,7 @@ const serverConfigSchema = {
         '_': '完整的身份映射配置。',
         'account_id': {
           '_': '账号 ID 映射配置。',
-          'mode': '账号模型标签（team 或 organization）；身份映射当前不读取该字段。',
+          'mode': '[已废弃] 账号模型标签（team 或 organization）。已忽略；account_id 由 source 及其选项决定。',
           'source': '取值的来源：claim（OIDC token）、attribute（LDAP）、dn_attribute（用户 DN）、fixed 或 composite。',
           'claim': 'source 为 claim 时读取的 token claim。',
           'attribute': 'source 为 attribute 时读取的 LDAP 属性；dn_attribute 时为从用户 DN 中取值的 RDN 键（如 ou）。',
@@ -834,7 +834,7 @@ const serverConfigSchema = {
       },
       'issuer': 'OIDC issuer URL；token 的 iss 必须与之完全一致。',
       'client_id': 'OIDC 客户端 ID；未设置 audience 时作为期望受众。',
-      'client_secret': 'OIDC 客户端密钥；token 校验当前不使用。',
+      'client_secret': '[已废弃] OIDC 客户端密钥。token 校验不使用；保留只为旧配置能正常加载。',
       'audience': '期望的 token 受众（aud）；未设置时回退为 client_id。',
       'jwks_uri': '签名密钥的 JWKS URL；未设置时从 .well-known/openid-configuration 发现。',
       'token_location': '读取 token 的位置：HTTP 请求头或 access_token 查询参数。',
@@ -847,7 +847,7 @@ const serverConfigSchema = {
         '_': '完整的身份映射配置。',
         'account_id': {
           '_': '账号 ID 映射配置。',
-          'mode': '账号模型标签（team 或 organization）；身份映射当前不读取该字段。',
+          'mode': '[已废弃] 账号模型标签（team 或 organization）。已忽略；account_id 由 source 及其选项决定。',
           'source': '取值的来源：claim（OIDC token）、attribute（LDAP）、dn_attribute（用户 DN）、fixed 或 composite。',
           'claim': 'source 为 claim 时读取的 token claim。',
           'attribute': 'source 为 attribute 时读取的 LDAP 属性；dn_attribute 时为从用户 DN 中取值的 RDN 键（如 ou）。',
@@ -896,9 +896,9 @@ const serverConfigSchema = {
       'base_dn': '目录的 Base DN。',
       'user_search_filter': '用户搜索过滤器；%s 替换为登录名。',
       'user_search_base': '搜索用户的 DN；默认为 base_dn。',
-      'username_attribute': '存放用户名的 LDAP 属性；当前不读取（user_id 由身份映射决定）。',
-      'email_attribute': '存放邮箱地址的 LDAP 属性；当前不读取。',
-      'name_attribute': '存放显示名称的 LDAP 属性；当前不读取。',
+      'username_attribute': '未配置 identity.user_id 时，用作 user_id 的 LDAP 属性。',
+      'email_attribute': '[已废弃] LDAP 邮箱属性。已忽略；保留只为旧配置能正常加载。',
+      'name_attribute': '[已废弃] LDAP 显示名称属性。已忽略；保留只为旧配置能正常加载。',
       'user_dn_pattern': '无服务账号直接绑定时的用户 DN 模板，如 uid=%s,ou=users,dc=example,dc=com。',
     },
     'account_store': {
