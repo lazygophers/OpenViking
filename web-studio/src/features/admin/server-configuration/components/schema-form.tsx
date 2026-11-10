@@ -383,9 +383,9 @@ function SchemaSection({
       open={Boolean(edit)}
     >
       <summary className="w-fit cursor-pointer font-mono text-sm font-medium hover:underline">
-        {name}
+        <span className="text-muted-foreground">{name}</span>
         {help ? (
-          <span className="ml-2 text-xs font-normal text-muted-foreground">
+          <span className="ml-2 text-xs font-normal">
             {help}
           </span>
         ) : null}
