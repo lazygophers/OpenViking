@@ -24,17 +24,24 @@ Example workflow:
 Supported formats: MP4, AVI, MOV, MKV, WEBM
 """
 
+import asyncio
+import os
 import shutil
 import tempfile
 from pathlib import Path
 from typing import List, Optional, Union
 
+from openviking.models.asr import get_transcriber
 from openviking.parse.base import NodeType, ParseResult, ResourceNode
 from openviking.parse.output import create_parse_artifact_writer
 from openviking.parse.parsers.base_parser import BaseParser
 from openviking.parse.parsers.media.constants import VIDEO_EXTENSIONS
 from openviking.parse.parsers.media.naming import resolve_media_names
-from openviking.parse.parsers.media.utils import extract_video_frames, ffprobe_metadata
+from openviking.parse.parsers.media.utils import (
+    extract_audio_track,
+    extract_video_frames,
+    ffprobe_metadata,
+)
 from openviking.parse.temp import get_parser_download_temp_dir
 from openviking_cli.utils.config.parser_config import VideoConfig
 
@@ -178,6 +185,7 @@ class VideoParser(BaseParser):
             viking_fs=self._get_viking_fs() if kwargs.get("parse_output_store") is None else None,
         )
         frame_paths: List[Path] = []
+        meta_transcript: Optional[str] = None
         try:
             await writer.mkdir(root_dir_name)
             await writer.write_bytes(f"{root_dir_name}/{original_filename}", video_bytes)
@@ -189,15 +197,43 @@ class VideoParser(BaseParser):
                     )
                 frames_dir = Path(tempfile.mkdtemp(dir=get_parser_download_temp_dir()))
                 try:
-                    frame_paths = await extract_video_frames(
-                        file_path, self.config.frame_interval, frames_dir
-                    ) or []
+                    frame_paths = (
+                        await extract_video_frames(
+                            file_path, self.config.frame_interval, frames_dir
+                        )
+                        or []
+                    )
                     for index, frame in enumerate(frame_paths, start=1):
                         await writer.write_bytes(
                             f"{root_dir_name}/frames/frame_{index:04d}.jpg", frame.read_bytes()
                         )
                 finally:
                     shutil.rmtree(frames_dir, ignore_errors=True)
+            if self.config.enable_transcription:
+                if shutil.which("ffmpeg") is None:
+                    raise ValueError(
+                        "video.enable_transcription is enabled but ffmpeg was not found on PATH; "
+                        "install ffmpeg or disable video.enable_transcription"
+                    )
+                wav_fd, wav_name = tempfile.mkstemp(
+                    suffix=".wav", dir=get_parser_download_temp_dir()
+                )
+                os.close(wav_fd)
+                wav_path = Path(wav_name)
+                try:
+                    extracted = await extract_audio_track(file_path, wav_path)
+                    if extracted is None:
+                        raise ValueError(
+                            f"Failed to extract the audio track for transcription: {file_path}"
+                        )
+                    transcriber = get_transcriber()
+                    transcript = await asyncio.to_thread(transcriber.transcribe, extracted)
+                    await writer.write_bytes(
+                        f"{root_dir_name}/transcript.md", transcript.encode("utf-8")
+                    )
+                finally:
+                    wav_path.unlink(missing_ok=True)
+                meta_transcript = transcript
             artifact_ref = await writer.finalize(resource_rel=root_dir_name)
         except BaseException:
             await writer.cleanup()
@@ -219,6 +255,8 @@ class VideoParser(BaseParser):
         if self.config.extract_frames:
             meta["frame_count"] = len(frame_paths)
             meta["frame_interval"] = self.config.frame_interval
+        if meta_transcript is not None:
+            meta["transcript"] = meta_transcript
         root_node = ResourceNode(
             type=NodeType.ROOT,
             title=display_stem,

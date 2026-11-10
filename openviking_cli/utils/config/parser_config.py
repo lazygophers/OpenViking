@@ -18,6 +18,9 @@ from openviking_cli.utils.logger import get_logger
 
 logger = get_logger(__name__)
 
+# Keep in sync with openviking.models.asr.SUPPORTED_ASR_MODELS.
+SUPPORTED_TRANSCRIPTION_MODELS = ("tiny", "base", "small")
+
 
 @dataclass
 class ParserConfig:
@@ -510,7 +513,7 @@ class AudioConfig(ParserConfig):
 
     Attributes:
         enable_transcription: Whether to transcribe speech to text
-        transcription_model: Model to use (e.g., "whisper-large-v3")
+        transcription_model: Local speech-to-text model (tiny/base/small)
         language: Audio language (None for auto-detection)
         extract_metadata: Whether to extract audio metadata
     """
@@ -522,14 +525,16 @@ class AudioConfig(ParserConfig):
         },
     )
     transcription_model: str = field(
-        default="whisper-large-v3",
+        default="",
         metadata={
-            "description": "Speech transcription model (e.g. whisper-large-v3). Not currently applied."
+            "description": "Local speech-to-text model (tiny/base/small; recommended small). Empty keeps the current behavior (no local transcription). Requires the 'asr' extra: pip install 'openviking[asr]'."
         },
     )
     language: Optional[str] = field(
         default=None,
-        metadata={"description": "Audio language; empty means auto-detect. Not currently applied."},
+        metadata={
+            "description": "Audio language hint for local transcription (e.g. 'en', 'zh'); empty auto-detects. Applies only when transcription_model is set."
+        },
     )
     extract_metadata: bool = field(
         default=True,
@@ -549,8 +554,11 @@ class AudioConfig(ParserConfig):
         super().validate()
 
         # Validate audio-specific fields
-        if not self.transcription_model:
-            raise ValueError("transcription_model cannot be empty")
+        if self.transcription_model and self.transcription_model not in SUPPORTED_TRANSCRIPTION_MODELS:
+            raise ValueError(
+                f"transcription_model must be one of {list(SUPPORTED_TRANSCRIPTION_MODELS)}, "
+                f"got '{self.transcription_model}'"
+            )
 
 
 @dataclass
@@ -580,8 +588,10 @@ class VideoConfig(ParserConfig):
         },
     )
     enable_transcription: bool = field(
-        default=True,
-        metadata={"description": "Whether to transcribe the audio track. Not currently applied."},
+        default=False,
+        metadata={
+            "description": "Transcribe the video audio track into the parse artifacts with faster-whisper (model small). Disabled by default; enabling requires the 'asr' extra: pip install 'openviking[asr]', and ffmpeg on PATH."
+        },
     )
     enable_vlm_description: Optional[bool] = field(
         default=None,

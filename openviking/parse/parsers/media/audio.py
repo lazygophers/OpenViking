@@ -24,12 +24,14 @@ Example workflow:
 Supported formats: MP3, WAV, OGG, FLAC, AAC, M4A, OPUS, AC3
 """
 
+import asyncio
 import base64
 import os
 import tempfile
 from pathlib import Path
 from typing import List, Optional, Union
 
+from openviking.models.asr import get_transcriber
 from openviking.parse.base import NodeType, ParseResult, ResourceNode
 from openviking.parse.output import create_parse_artifact_writer
 from openviking.parse.parsers.base_parser import BaseParser
@@ -123,6 +125,14 @@ class AudioParser(BaseParser):
                 f"Invalid audio file: {file_path}. File signature does not match expected format {ext_lower}"
             )
 
+        # Local speech-to-text (faster-whisper); rejects the file on failure.
+        transcript: Optional[str] = None
+        if self.config.transcription_model:
+            transcriber = get_transcriber(self.config.transcription_model)
+            transcript = await asyncio.to_thread(
+                transcriber.transcribe, file_path, language=self.config.language or None
+            )
+
         writer = await create_parse_artifact_writer(
             kwargs.get("parse_output_store"),
             viking_fs=self._get_viking_fs() if kwargs.get("parse_output_store") is None else None,
@@ -130,6 +140,10 @@ class AudioParser(BaseParser):
         try:
             await writer.mkdir(root_dir_name)
             await writer.write_bytes(f"{root_dir_name}/{original_filename}", audio_bytes)
+            if transcript is not None:
+                await writer.write_bytes(
+                    f"{root_dir_name}/transcript.md", transcript.encode("utf-8")
+                )
             artifact_ref = await writer.finalize(resource_rel=root_dir_name)
         except BaseException:
             await writer.cleanup()
@@ -183,6 +197,7 @@ class AudioParser(BaseParser):
                 "source_title": display_stem,
                 "semantic_name": display_stem,
                 "original_filename": original_filename,
+                **({"transcript": transcript} if transcript is not None else {}),
             },
         )
 

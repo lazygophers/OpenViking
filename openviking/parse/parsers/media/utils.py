@@ -152,6 +152,66 @@ async def extract_video_frames(
     return frames
 
 
+AUDIO_EXTRACTION_TIMEOUT_SECONDS = 120.0
+
+
+async def extract_audio_track(
+    path: Path,
+    output_path: Path,
+    timeout: float = AUDIO_EXTRACTION_TIMEOUT_SECONDS,
+) -> Optional[Path]:
+    """Extract the audio track of a media file as a 16 kHz mono WAV.
+
+    Runs ``ffmpeg -vn -acodec pcm_s16le -ar 16000 -ac 1`` as a subprocess.
+
+    Returns:
+        The output path, or None when ffmpeg is unavailable, times out, or
+        exits non-zero. Never raises.
+    """
+    if shutil.which("ffmpeg") is None:
+        logger.warning("ffmpeg not found on PATH; skipping audio extraction for %s", path)
+        return None
+    cmd = [
+        "ffmpeg",
+        "-nostdin",
+        "-v",
+        "error",
+        "-i",
+        str(path),
+        "-vn",
+        "-acodec",
+        "pcm_s16le",
+        "-ar",
+        "16000",
+        "-ac",
+        "1",
+        str(output_path),
+    ]
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+    except (OSError, asyncio.TimeoutError) as error:
+        logger.warning("ffmpeg audio extraction failed for %s: %s", path, error)
+        return None
+    if proc.returncode != 0:
+        stderr_text = stderr.decode(errors="replace").strip()[:200]
+        logger.warning(
+            "ffmpeg audio extraction failed for %s: exit=%s stderr=%s",
+            path,
+            proc.returncode,
+            stderr_text,
+        )
+        return None
+    if not output_path.exists():
+        logger.warning("ffmpeg audio extraction produced no output for %s", path)
+        return None
+    return output_path
+
+
 class _InvalidMediaContentError(ValueError):
     pass
 

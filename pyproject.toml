@@ -218,6 +218,11 @@ benchmark = [
 local-embed = [
     "llama-cpp-python>=0.3.0",
 ]
+asr = [
+    "faster-whisper>=1.2,<2",
+    # faster-whisper 1.2.x calls av.open(..., metadata_errors=...), removed in PyAV 19.
+    "av>=11,<19",
+]
 
 opengauss = [
   # PostgreSQL wire-compatible driver verified against openGauss DataVec 7.0.

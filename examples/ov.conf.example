@@ -355,14 +355,14 @@
         },
         "audio": {
             "enable_transcription": true,
-            "transcription_model": "whisper-large-v3",
+            "transcription_model": "",
             "language": null,
             "extract_metadata": true
         },
         "video": {
             "extract_frames": false,
             "frame_interval": 5.0,
-            "enable_transcription": true,
+            "enable_transcription": false,
             "enable_vlm_description": false,
             "max_duration": 3600.0
         },
