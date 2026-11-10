@@ -533,7 +533,9 @@ class AudioConfig(ParserConfig):
     )
     extract_metadata: bool = field(
         default=True,
-        metadata={"description": "Whether to extract audio metadata. Not currently applied."},
+        metadata={
+            "description": "Whether to probe audio metadata (duration, sample rate, channels, format) with ffprobe; values stay 0 when the probe fails."
+        },
     )
 
     def validate(self) -> None:
@@ -561,7 +563,8 @@ class VideoConfig(ParserConfig):
         frame_interval: Seconds between frame extraction
         enable_transcription: Whether to transcribe audio track
         enable_vlm_description: Whether to use VLM for scene description
-        max_duration: Maximum video duration to process (seconds)
+        max_duration: Maximum video duration in seconds; longer videos are
+            rejected. None means no limit.
     """
 
     extract_frames: bool = field(
@@ -582,12 +585,12 @@ class VideoConfig(ParserConfig):
             "description": "Whether to describe the video with the VLM; false skips video understanding. Empty describes it when the VLM supports video."
         },
     )
-    max_duration: float = field(
-        default=3600.0,
+    max_duration: Optional[float] = field(
+        default=None,
         metadata={
-            "description": "Maximum video duration to process, in seconds. Not currently applied."
+            "description": "Maximum video duration in seconds; longer videos are rejected. Empty means no limit."
         },
-    )  # 1 hour
+    )
 
     def validate(self) -> None:
         """
@@ -603,7 +606,7 @@ class VideoConfig(ParserConfig):
         if self.frame_interval <= 0:
             raise ValueError("frame_interval must be positive")
 
-        if self.max_duration <= 0:
+        if self.max_duration is not None and self.max_duration <= 0:
             raise ValueError("max_duration must be positive")
 
 

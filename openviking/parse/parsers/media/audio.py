@@ -35,6 +35,7 @@ from openviking.parse.output import create_parse_artifact_writer
 from openviking.parse.parsers.base_parser import BaseParser
 from openviking.parse.parsers.media.constants import AUDIO_EXTENSIONS
 from openviking.parse.parsers.media.naming import resolve_media_names
+from openviking.parse.parsers.media.utils import ffprobe_metadata
 from openviking.parse.temp import get_parser_download_temp_dir
 from openviking_cli.utils.config.parser_config import AudioConfig
 from openviking_cli.utils.logger import get_logger
@@ -134,11 +135,36 @@ class AudioParser(BaseParser):
             await writer.cleanup()
             raise
 
-        # Extract audio metadata (placeholder)
+        # Probe real metadata via ffprobe; on failure keep placeholder values.
         duration = 0
         sample_rate = 0
         channels = 0
         format_str = ext[1:].upper()
+        if self.config.extract_metadata:
+            info = await ffprobe_metadata(file_path)
+            if info:
+                fmt = info.get("format") or {}
+                audio_stream = next(
+                    (
+                        stream
+                        for stream in info.get("streams") or []
+                        if stream.get("codec_type") == "audio"
+                    ),
+                    None,
+                )
+                try:
+                    duration = float(fmt.get("duration") or 0)
+                except (TypeError, ValueError):
+                    duration = 0
+                if audio_stream:
+                    try:
+                        sample_rate = int(audio_stream.get("sample_rate") or 0)
+                    except (TypeError, ValueError):
+                        sample_rate = 0
+                    channels = int(audio_stream.get("channels") or 0)
+                format_name = fmt.get("format_name")
+                if format_name:
+                    format_str = str(format_name).split(",")[0].upper()
 
         # Create ResourceNode - metadata only, no content understanding yet
         root_node = ResourceNode(

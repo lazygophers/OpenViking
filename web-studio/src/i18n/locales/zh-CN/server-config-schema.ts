@@ -181,7 +181,7 @@ const serverConfigSchema = {
     'enable_transcription': '是否让 VLM 转写并总结音频；关闭则跳过音频理解。',
     'transcription_model': '语音转写模型（如 whisper-large-v3）。当前未生效。',
     'language': '音频语言；留空表示自动检测。当前未生效。',
-    'extract_metadata': '是否提取音频元数据。当前未生效。',
+    'extract_metadata': '是否用 ffprobe 提取音频元数据（时长、采样率、声道数、格式）；探测失败时保持为 0。',
   },
   'code': {
     '_': '代码解析配置',
@@ -344,7 +344,7 @@ const serverConfigSchema = {
     'frame_interval': '抽帧间隔（秒）。当前未生效。',
     'enable_transcription': '是否转写音轨。当前未生效。',
     'enable_vlm_description': '是否用 VLM 描述视频；关闭则跳过视频理解。留空时在 VLM 支持视频时描述。',
-    'max_duration': '处理视频的最大时长（秒）。当前未生效。',
+    'max_duration': '视频最大时长（秒）；超限的视频会被拒绝解析。留空表示不限制。',
   },
   'webfeed': {
     '_': '基于 sitemap / RSS / Atom 的整站摄取',

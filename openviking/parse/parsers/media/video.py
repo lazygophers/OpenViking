@@ -32,7 +32,22 @@ from openviking.parse.output import create_parse_artifact_writer
 from openviking.parse.parsers.base_parser import BaseParser
 from openviking.parse.parsers.media.constants import VIDEO_EXTENSIONS
 from openviking.parse.parsers.media.naming import resolve_media_names
+from openviking.parse.parsers.media.utils import ffprobe_metadata
 from openviking_cli.utils.config.parser_config import VideoConfig
+
+
+def _parse_rate(value: object) -> float:
+    """Parse an ffprobe rate like "30000/1001" or "10" into a float."""
+    try:
+        if isinstance(value, str) and "/" in value:
+            numerator, denominator = value.split("/", 1)
+            denominator_value = float(denominator)
+            if denominator_value == 0:
+                return 0.0
+            return float(numerator) / denominator_value
+        return float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 0.0
 
 
 class VideoParser(BaseParser):
@@ -114,6 +129,47 @@ class VideoParser(BaseParser):
                 f"Invalid video file: {file_path}. File signature does not match expected format {ext_lower}"
             )
 
+        # Probe real metadata via ffprobe; on failure keep placeholder values.
+        duration = 0
+        width = 0
+        height = 0
+        fps = 0.0
+        codec = ""
+        format_str = ext[1:].upper()
+        info = await ffprobe_metadata(file_path)
+        if info:
+            fmt = info.get("format") or {}
+            video_stream = next(
+                (
+                    stream
+                    for stream in info.get("streams") or []
+                    if stream.get("codec_type") == "video"
+                ),
+                None,
+            )
+            try:
+                duration = float(fmt.get("duration") or 0)
+            except (TypeError, ValueError):
+                duration = 0
+            if video_stream:
+                try:
+                    width = int(video_stream.get("width") or 0)
+                    height = int(video_stream.get("height") or 0)
+                except (TypeError, ValueError):
+                    width = height = 0
+                fps = _parse_rate(video_stream.get("avg_frame_rate"))
+                codec = str(video_stream.get("codec_name") or "")
+            format_name = fmt.get("format_name")
+            if format_name:
+                format_str = str(format_name).split(",")[0].upper()
+
+        # Enforce the configured duration limit; longer videos are rejected.
+        max_duration = self.config.max_duration
+        if max_duration is not None and duration > 0 and duration > max_duration:
+            raise ValueError(
+                f"Video duration {duration:.2f}s exceeds the configured maximum {max_duration}s: {file_path}"
+            )
+
         writer = await create_parse_artifact_writer(
             kwargs.get("parse_output_store"),
             viking_fs=self._get_viking_fs() if kwargs.get("parse_output_store") is None else None,
@@ -125,13 +181,6 @@ class VideoParser(BaseParser):
         except BaseException:
             await writer.cleanup()
             raise
-
-        # Extract video metadata (placeholder)
-        duration = 0
-        width = 0
-        height = 0
-        fps = 0
-        format_str = ext[1:].upper()
 
         # Create ResourceNode - metadata only, no content understanding yet
         root_node = ResourceNode(
@@ -146,6 +195,7 @@ class VideoParser(BaseParser):
                 "width": width,
                 "height": height,
                 "fps": fps,
+                "codec": codec,
                 "format": format_str.lower(),
                 "content_type": "video",
                 "source_title": display_stem,

@@ -397,7 +397,7 @@ const serverConfigSchema = {
     'enable_transcription': 'Whether to let the VLM transcribe and summarize audio; false skips audio understanding.',
     'transcription_model': 'Speech transcription model (e.g. whisper-large-v3). Not currently applied.',
     'language': 'Audio language; empty means auto-detect. Not currently applied.',
-    'extract_metadata': 'Whether to extract audio metadata. Not currently applied.',
+    'extract_metadata': 'Whether to probe audio metadata (duration, sample rate, channels, format) with ffprobe; values stay 0 when the probe fails.',
   },
   'video': {
     '_': 'Video parsing configuration',
@@ -410,7 +410,7 @@ const serverConfigSchema = {
     'frame_interval': 'Seconds between extracted frames. Not currently applied.',
     'enable_transcription': 'Whether to transcribe the audio track. Not currently applied.',
     'enable_vlm_description': 'Whether to describe the video with the VLM; false skips video understanding. Empty describes it when the VLM supports video.',
-    'max_duration': 'Maximum video duration to process, in seconds. Not currently applied.',
+    'max_duration': 'Maximum video duration in seconds; longer videos are rejected. Empty means no limit.',
   },
   'markdown': {
     '_': 'Markdown parsing configuration',

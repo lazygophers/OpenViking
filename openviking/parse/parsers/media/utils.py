@@ -4,7 +4,9 @@
 
 import asyncio
 import inspect
+import json
 import re
+import shutil
 import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, Optional
@@ -36,6 +38,55 @@ MPEG_TS_PROBE_PACKETS = 10
 MPEG_TS_PROBE_BYTES = MPEG_TS_PACKET_SIZE * MPEG_TS_PROBE_PACKETS
 MPEG_TS_SYNC_BYTE = 0x47
 _MEDIA_READ_CHUNK_BYTES = 4 * 1024 * 1024
+FFPROBE_TIMEOUT_SECONDS = 10.0
+
+
+async def ffprobe_metadata(
+    path: Path, timeout: float = FFPROBE_TIMEOUT_SECONDS
+) -> Optional[Dict[str, Any]]:
+    """Probe media metadata with ffprobe.
+
+    Looks up ``ffprobe`` on PATH and runs
+    ``ffprobe -print_format json -show_format -show_streams`` as a subprocess.
+
+    Returns:
+        Parsed ffprobe JSON as a dict, or None when ffprobe is unavailable,
+        times out, exits non-zero, or emits invalid JSON. Never raises.
+    """
+    if shutil.which("ffprobe") is None:
+        logger.warning("ffprobe not found on PATH; skipping metadata probe for %s", path)
+        return None
+    cmd = [
+        "ffprobe",
+        "-v",
+        "error",
+        "-print_format",
+        "json",
+        "-show_format",
+        "-show_streams",
+        str(path),
+    ]
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+    except (OSError, asyncio.TimeoutError) as error:
+        logger.warning("ffprobe failed for %s: %s", path, error)
+        return None
+    if proc.returncode != 0:
+        stderr_text = stderr.decode(errors="replace").strip()[:200]
+        logger.warning(
+            "ffprobe failed for %s: exit=%s stderr=%s", path, proc.returncode, stderr_text
+        )
+        return None
+    try:
+        return json.loads(stdout)
+    except json.JSONDecodeError as error:
+        logger.warning("ffprobe produced invalid JSON for %s: %s", path, error)
+        return None
 
 
 class _InvalidMediaContentError(ValueError):
