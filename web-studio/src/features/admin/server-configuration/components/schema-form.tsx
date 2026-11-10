@@ -49,6 +49,44 @@ function refChain(schema: ConfigSchema, node: ConfigSchema): string[] {
   return union ? refChain(schema, union) : []
 }
 
+// Retired ov.conf fields carry JSON Schema `deprecated: true` or a backend description
+// opening with "Deprecated" / "[Deprecated" or tagging "(Deprecated"; prose that only
+// mentions a deprecated field elsewhere does not match.
+const DEPRECATED = /^\s*\[?deprecated\b|\(deprecated\b/i
+function isDeprecated(schema: ConfigSchema, node: ConfigSchema): boolean {
+  const prop = resolveNode(schema, node)
+  return (
+    prop.deprecated === true ||
+    [node.description, prop.description].some(
+      (text) => typeof text === 'string' && DEPRECATED.test(text),
+    )
+  )
+}
+
+// A node is hidden when deprecated itself or when it is an object whose every field
+// is; checking one level only keeps cyclic $refs from recursing here.
+function isHidden(schema: ConfigSchema, node: ConfigSchema): boolean {
+  const children = Object.values(
+    object(resolveNode(schema, node).properties),
+  ) as ConfigSchema[]
+  return (
+    isDeprecated(schema, node) ||
+    (children.length > 0 &&
+      children.every((child) => isDeprecated(schema, child)))
+  )
+}
+
+// Properties the form renders. Hidden fields stay in the stored value: callers spread
+// the current object before applying an edit, so saving never drops them.
+function visibleProperties(
+  schema: ConfigSchema,
+  prop: ConfigSchema,
+): Array<[string, ConfigSchema]> {
+  return Object.entries(
+    (prop.properties ?? {}) as Record<string, ConfigSchema>,
+  ).filter(([, child]) => !isHidden(schema, child))
+}
+
 type FieldProps = {
   id: string
   name: string
@@ -192,13 +230,20 @@ function SchemaField({
   const prop = chain.some((ref) => seen.includes(ref))
     ? {}
     : resolveNode(schema, node)
-  const help = schemaHelp(t, path, prop.description)
-  if (prop.type === 'object' && prop.properties) {
+  const isObject = prop.type === 'object' && prop.properties
+  // Nested objects keep their own description under `_`, like sections.
+  const help = schemaHelp(
+    t,
+    isObject ? [...path, '_'] : path,
+    prop.description,
+  )
+  if (isObject) {
     const current = object(value)
     return (
       <fieldset className="grid gap-4 rounded-md border p-4">
         <legend className="px-1 font-mono text-sm">{name}</legend>
-        {Object.entries(prop.properties as Record<string, ConfigSchema>).map(
+        <Help text={help} />
+        {visibleProperties(schema, prop).map(
           ([key, child]) => (
             <SchemaField
               key={key}
@@ -374,9 +419,7 @@ function SchemaSection({
     prop.properties ? [name, '_'] : [name],
     prop.description,
   )
-  const fields = Object.entries(
-    (prop.properties ?? {}) as Record<string, ConfigSchema>,
-  )
+  const fields = visibleProperties(schema, prop)
   return (
     <details
       className="min-w-0 border-b pb-4 last:border-b-0"
@@ -526,28 +569,36 @@ function SchemaSectionTabs({
   onChange,
 }: SectionTabsProps) {
   const { t } = useTranslation('settings')
-  const [active, setActive] = React.useState(SCHEMA_TABS[0].id)
+  const [active, setActive] = React.useState<string>()
   const byName = new Map(sections)
   const listed = new Set(SCHEMA_TABS.flatMap((tab) => [...tab.sections]))
   const fallback = sections
     .map(([name]) => name)
     .filter((name) => !listed.has(name))
+  // Tabs left without visible sections (e.g. all deprecated) are not shown.
+  const tabs = SCHEMA_TABS.map((tab, index) => ({
+    id: tab.id,
+    names: [
+      ...tab.sections.filter((name) => byName.has(name)),
+      ...(index === SCHEMA_TABS.length - 1 ? fallback : []),
+    ],
+  })).filter((tab) => tab.names.length)
   return (
-    <Tabs value={active} onValueChange={setActive} className="min-w-0 gap-4">
+    <Tabs
+      value={active ?? tabs[0]?.id}
+      onValueChange={setActive}
+      className="min-w-0 gap-4"
+    >
       <TabsList variant="line" aria-label={t('models.schemaTabs')}>
-        {SCHEMA_TABS.map((tab) => (
+        {tabs.map((tab) => (
           <TabsTrigger key={tab.id} value={tab.id}>
             {t(`models.schemaTab${tab.id}`)}
           </TabsTrigger>
         ))}
       </TabsList>
-      {SCHEMA_TABS.map((tab, index) => {
-        const names = [
-          ...tab.sections.filter((name) => byName.has(name)),
-          ...(index === SCHEMA_TABS.length - 1 ? fallback : []),
-        ]
+      {tabs.map(({ id, names }) => {
         return (
-          <TabsContent key={tab.id} value={tab.id} className="grid min-w-0 gap-4">
+          <TabsContent key={id} value={id} className="grid min-w-0 gap-4">
             {names.map((name) => (
               <SchemaSection
                 key={name}
@@ -593,7 +644,10 @@ export function SchemaSections({
   if (!schema) return null
   const sections = Object.entries(
     object(schema.properties) as Record<string, ConfigSchema>,
-  ).filter(([key]) => !MODEL_TAB_KINDS.includes(key))
+  ).filter(
+    ([key, node]) =>
+      !MODEL_TAB_KINDS.includes(key) && !isHidden(schema, node),
+  )
   if (!sections.length) return null
   return (
     <SchemaSectionTabs

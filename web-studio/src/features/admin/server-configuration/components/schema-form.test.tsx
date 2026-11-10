@@ -254,6 +254,7 @@ describe('SchemaSections group tabs', () => {
   it('keeps sections absent from the mapping on the last tab', () => {
     const unmapped = {
       properties: {
+        default_user: { type: 'string' },
         brand_new_section: { type: 'string' },
       },
     }
@@ -269,5 +270,174 @@ describe('SchemaSections group tabs', () => {
     expect(screen.queryByLabelText('brand_new_section')).toBeNull()
     fireEvent.click(screen.getByText('models.schemaTabAdvanced'))
     expect(screen.getByLabelText('brand_new_section')).toBeTruthy()
+  })
+})
+
+// Retired fields are marked by `deprecated: true` or a description opening with
+// "Deprecated" / "[Deprecated" or tagging "(Deprecated"; the form hides them but
+// never drops their stored values.
+describe('SchemaSections deprecated fields', () => {
+  afterEach(() => {
+    translations = {}
+    cleanup()
+  })
+
+  const deprecatedSchema = {
+    $defs: {
+      TransactionConfig: {
+        type: 'object',
+        description: 'Deprecated compatibility settings for legacy transaction fields.',
+        properties: { lock_timeout: { type: 'integer' } },
+      },
+      PathLockConfig: {
+        type: 'object',
+        description: 'RAGFS path lock.',
+        properties: {
+          lock_timeout_secs: {
+            type: 'number',
+            description: 'Deprecated internal field.',
+          },
+          lock_expire_secs: { type: 'number' },
+        },
+      },
+    },
+    properties: {
+      default_user: { type: 'string', description: 'Default user identifier' },
+      default_agent: {
+        anyOf: [{ type: 'string' }, { type: 'null' }],
+        description: 'Deprecated and ignored. User is the only data-plane identity.',
+      },
+      service_name: { type: 'string', deprecated: true },
+      storage: {
+        type: 'object',
+        // Mentions a deprecated field without being deprecated itself.
+        description: 'Storage. `workspace` overrides the deprecated `path` fields.',
+        properties: {
+          workspace: { type: 'string', description: 'Local data storage path' },
+          port: {
+            type: 'integer',
+            description: '[Deprecated] Legacy AGFS service port.',
+          },
+          backend: {
+            type: 'string',
+            description: "Backend provider (Deprecated, use 'provider' instead)",
+          },
+          transaction: {
+            $ref: '#/$defs/TransactionConfig',
+            description: 'Transaction mechanism configuration',
+          },
+          pathlock: { $ref: '#/$defs/PathLockConfig' },
+          legacy: {
+            type: 'object',
+            properties: { mode: { type: 'string', deprecated: true } },
+          },
+        },
+      },
+    },
+  }
+  const stored = {
+    default_agent: 'legacy',
+    storage: {
+      workspace: '/data',
+      port: 1833,
+      backend: 'local',
+      transaction: { lock_timeout: 5 },
+      pathlock: { lock_timeout_secs: 1 },
+      legacy: { mode: 'http' },
+    },
+  }
+
+  function renderStorage(onChange = vi.fn()) {
+    const view = render(
+      <SchemaSections
+        schema={deprecatedSchema}
+        content={JSON.stringify(stored)}
+        edits={{}}
+        disabled={false}
+        onChange={onChange}
+      />,
+    )
+    fireEvent.click(screen.getByText('models.schemaTabStorage'))
+    return view
+  }
+
+  it('hides deprecated sections and fields', () => {
+    const { container } = renderStorage()
+    expect(screen.queryByText('default_agent')).toBeNull()
+    expect(screen.queryByText('service_name')).toBeNull()
+    expect(screen.queryByLabelText('port')).toBeNull()
+    expect(screen.queryByLabelText('backend')).toBeNull()
+    expect(screen.queryByText('transaction')).toBeNull()
+    // An object whose every field is deprecated renders no empty fieldset.
+    expect(screen.queryByText('legacy')).toBeNull()
+    expect(container.querySelectorAll('fieldset').length).toBe(1)
+    expect(screen.queryByLabelText('lock_timeout_secs')).toBeNull()
+  })
+
+  it('keeps sections and fields that only mention deprecation', () => {
+    renderStorage()
+    expect(
+      screen.getByText('Storage. `workspace` overrides the deprecated `path` fields.'),
+    ).toBeTruthy()
+    expect(screen.getByLabelText('workspace')).toBeTruthy()
+    expect(screen.getByText('pathlock')).toBeTruthy()
+    expect(screen.getByLabelText('lock_expire_secs')).toBeTruthy()
+    fireEvent.click(screen.getByText('models.schemaTabGeneral'))
+    expect(screen.getByLabelText('default_user')).toBeTruthy()
+  })
+
+  it('keeps stored deprecated values when another field is saved', () => {
+    const onChange = vi.fn()
+    renderStorage(onChange)
+    fireEvent.change(screen.getByLabelText('workspace'), {
+      target: { value: '/srv' },
+    })
+    expect(onChange).toHaveBeenCalledWith('storage', {
+      ...stored.storage,
+      workspace: '/srv',
+    })
+  })
+})
+
+describe('SchemaSections nested object descriptions', () => {
+  afterEach(() => {
+    translations = {}
+    cleanup()
+  })
+
+  it('renders a nested object description from its `_` locale key', () => {
+    translations = {
+      'schemaDescriptions.server.identity.role._': '角色映射配置。',
+    }
+    render(
+      <SchemaSections
+        schema={{
+          $defs: {
+            RoleMappingConfig: {
+              type: 'object',
+              description: 'Role mapping configuration.',
+              properties: { source: { type: 'string' } },
+            },
+          },
+          properties: {
+            server: {
+              type: 'object',
+              properties: {
+                identity: {
+                  type: 'object',
+                  properties: { role: { $ref: '#/$defs/RoleMappingConfig' } },
+                },
+              },
+            },
+          },
+        }}
+        content="{}"
+        edits={{}}
+        disabled={false}
+        onChange={vi.fn()}
+      />,
+    )
+    expect(screen.getByText('角色映射配置。')).toBeTruthy()
+    expect(screen.queryByText('Role mapping configuration.')).toBeNull()
   })
 })
