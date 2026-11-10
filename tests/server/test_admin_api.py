@@ -390,7 +390,9 @@ async def test_studio_file_configuration_permissions_revision_and_overrides(
     tmp_path,
     monkeypatch,
 ):
+    from openviking.config import hot_reload
     from openviking.config.scope import ConfigScope
+    from openviking_cli.utils.config import get_openviking_config
     from openviking_cli.utils.config.open_viking_config import OpenVikingConfigSingleton
 
     account_id, admin_headers = template_account
@@ -399,6 +401,9 @@ async def test_studio_file_configuration_permissions_revision_and_overrides(
         json.dumps({"vlm": {"provider": "openai", "model": "gpt-4o", "api_key": "file-secret"}})
     )
     monkeypatch.setattr(OpenVikingConfigSingleton, "_config_file", config_path)
+    monkeypatch.setattr(OpenVikingConfigSingleton, "_config_file_content", None)
+    monkeypatch.setattr(OpenVikingConfigSingleton, "_instance", get_openviking_config())
+    monkeypatch.setattr(hot_reload, "_state", {})
     manager = lightweight_admin_app.state.fake_service.runtime_config_manager
     await manager.patch_account(
         account_id,
@@ -444,7 +449,15 @@ async def test_studio_file_configuration_permissions_revision_and_overrides(
         url, params={"source": "file"}, headers=root_headers(), json=body
     )
     assert saved.status_code == 200, saved.text
-    assert saved.json()["result"]["restart_required"]
+    saved_result = saved.json()["result"]
+    assert "rerank.provider" in saved_result["applied"]
+    assert saved_result["restart_pending"] == [] and saved_result["failed_consumers"] == []
+    assert get_openviking_config().rerank.provider == "jev"
+    reloaded = (
+        await lightweight_admin_client.get(url, params=params, headers=root_headers())
+    ).json()
+    assert reloaded["result"]["restart_pending"] == []
+    assert reloaded["result"]["reload_error"] is None
     assert json.loads(config_path.read_text())["rerank"]["provider"] == "jev"
     assert (
         await lightweight_admin_client.patch(

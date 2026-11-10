@@ -278,7 +278,6 @@ def test_full_file_draft_preserves_other_sections_and_does_not_publish(config_fi
     assert saved["vlm"]["api_key"] == "dummy-review-key"
     assert saved["server"] == {**raw["server"], "root_api_key": "dummy-review-key"}
     assert path.with_name(path.name + ".studio.bak").read_bytes() == before
-    assert read_config_file()["restart_required"]
     assert OpenVikingConfigSingleton.get_instance().vlm.timeout != 48
 
 
@@ -317,20 +316,6 @@ def test_full_file_save_obeys_revision_readonly_and_exact_content(config_file):
     path.chmod(0o600)
     save_config_file(text, revision)
     assert path.read_text() == text
-    assert read_config_file()["restart_required"]
-
-
-def test_startup_revision_tracks_non_model_changes_and_restoration(config_file, monkeypatch):
-    path, raw = config_file
-    monkeypatch.setattr(OpenVikingConfigSingleton, "_instance", None)
-    monkeypatch.setattr(OpenVikingConfigSingleton, "_config_file_revision", None)
-    OpenVikingConfigSingleton.initialize(config_path=str(path))
-    initial = path.read_bytes()
-    assert not read_config_file()["restart_required"]
-    path.write_text(json.dumps({**raw, "server": {"port": 1934}}))
-    assert read_config_file()["restart_required"]
-    path.write_bytes(initial)
-    assert not read_config_file()["restart_required"]
 
 
 @pytest.mark.parametrize("binding_model", [None, "explicit-model"])
@@ -430,7 +415,7 @@ def test_file_mode_preserves_bom_and_formatting(config_file):
 def test_literal_form_save_preserves_other_sections_and_private_backup(config_file):
     path, raw = config_file
     loaded = read_config_file()
-    assert loaded["writable"] and not loaded["restart_required"]
+    assert loaded["writable"]
     assert not loaded["form_readonly"]
     _save_form({"vlm": {"timeout": 42}}, loaded["revision"])
     saved = json.loads(path.read_text())

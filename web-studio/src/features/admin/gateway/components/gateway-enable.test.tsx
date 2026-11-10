@@ -160,7 +160,12 @@ beforeEach(() => {
   state.serverMode = 'api_key'
   state.gatewayOn = false
   state.get.mockResolvedValue(file())
-  state.save.mockResolvedValue({ revision: 'r2', restart_required: true })
+  state.save.mockResolvedValue({
+    revision: 'r2',
+    applied: [],
+    restart_pending: ['gateway.enabled'],
+    failed_consumers: [],
+  })
   state.restart.mockResolvedValue({
     supported: true,
     instance_id: 'old',

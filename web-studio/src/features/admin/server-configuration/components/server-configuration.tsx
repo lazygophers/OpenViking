@@ -17,6 +17,7 @@ import { useStudioService } from '#/features/connection/hooks/use-studio-service
 import type {
   ConfigFileConfiguration,
   ConfigFileDraft,
+  ConfigFileSaveResult,
   ModelConfig,
   SectionChanges,
 } from '#/features/admin/server-configuration/lib/config-file-api'
@@ -452,7 +453,7 @@ export function ServerConfigurationEditor() {
     mode?: string
     index: number
   } | null>(null)
-  const [saved, setSaved] = React.useState(false)
+  const [saved, setSaved] = React.useState<ConfigFileSaveResult | null>(null)
   const [schemaEdits, setSchemaEdits] = React.useState<SectionChanges>({})
   const [danger, setDanger] = React.useState<{ restart: boolean } | null>(null)
   const [ingestHint, setIngestHint] = React.useState(false)
@@ -474,7 +475,7 @@ export function ServerConfigurationEditor() {
     },
     onSuccess: (result) => {
       queryClient.setQueryData(queryKey, result)
-      setSaved(false)
+      setSaved(null)
       setIngestHint(false)
       if (result.restart?.rolled_back)
         toast.error(t('models.restartRolledBack'))
@@ -503,9 +504,14 @@ export function ServerConfigurationEditor() {
       setDraft(null)
       setEditor(null)
       setBaseline(null)
-      setSaved(true)
+      setSaved(result)
       setSchemaEdits({})
-      toast.success(t('models.saved'))
+      toast.success(
+        t('models.saved', {
+          applied: result.applied.length,
+          pending: result.restart_pending.length,
+        }),
+      )
       if (variables.restart) restartMutation.mutate(result.revision)
     },
   })
@@ -545,7 +551,7 @@ export function ServerConfigurationEditor() {
     if (pending || !document) return
     setBaseline((previous) => previous ?? query.data ?? null)
     mutation.reset()
-    setSaved(false)
+    setSaved(null)
     preview.mutate({ content: document.content, changes: { [kind]: value } })
   }
   function bindings(kind: EditableModelKind, mode?: string) {
@@ -603,7 +609,7 @@ export function ServerConfigurationEditor() {
     setBaseline((previous) => previous ?? query.data ?? null)
     mutation.reset()
     preview.reset()
-    setSaved(false)
+    setSaved(null)
     const next = { ...schemaEdits, [section]: value }
     setSchemaEdits(next)
     window.clearTimeout(schemaTimer.current)
@@ -700,6 +706,7 @@ export function ServerConfigurationEditor() {
     </div>
   ) : null
   if (query.isError && !query.data) return loadError
+  const restartPending = query.data?.restart_pending ?? []
   const hasOverrides = Boolean(
     query.data?.overrides?.cluster.length ||
     query.data?.overrides?.account.length,
@@ -734,7 +741,7 @@ export function ServerConfigurationEditor() {
               <Badge
                 variant="outline"
                 className={
-                  query.data?.restart_required || saved || hasOverrides
+                  restartPending.length || hasOverrides
                     ? 'border-amber-500/40 text-amber-700 dark:text-amber-300'
                     : ''
                 }
@@ -743,7 +750,7 @@ export function ServerConfigurationEditor() {
                   <LockIcon />
                 ) : hasOverrides ? (
                   <AlertTriangleIcon />
-                ) : query.data?.restart_required || saved ? (
+                ) : restartPending.length ? (
                   <ClockIcon />
                 ) : (
                   <CheckIcon />
@@ -753,7 +760,7 @@ export function ServerConfigurationEditor() {
                     ? 'models.readOnlyStatus'
                     : hasOverrides
                       ? 'models.hasOverrides'
-                      : query.data?.restart_required || saved
+                      : restartPending.length
                         ? 'models.pendingRestart'
                         : 'models.inSync',
                 )}
@@ -763,7 +770,7 @@ export function ServerConfigurationEditor() {
               label={t('models.reloadFile')}
               disabled={pending || query.isFetching || dirty}
               onClick={() => {
-                setSaved(false)
+                setSaved(null)
                 setIngestHint(false)
                 mutation.reset()
                 preview.reset()
@@ -782,9 +789,9 @@ export function ServerConfigurationEditor() {
             </summary>
             <p className="mt-2 break-all font-mono">{query.data?.file_path}</p>
           </details>
-          {(query.data?.restart_required || saved) && (
+          {restartPending.length > 0 && (
             <p role="status" className="text-amber-700 dark:text-amber-300">
-              {t('models.restartRequired')}
+              {t('models.restartRequired')} {restartPending.join(', ')}
             </p>
           )}
           {restartMutation.isPending && (
@@ -808,7 +815,9 @@ export function ServerConfigurationEditor() {
               {t('models.restartUnsupported')}
             </p>
           )}
-          {(query.data?.restart_required || saved) &&
+          {(restartPending.length > 0 ||
+            Boolean(saved?.failed_consumers.length) ||
+            restartMutation.isError) &&
             query.data?.restart?.supported &&
             !dirty && (
               <Button
@@ -825,7 +834,18 @@ export function ServerConfigurationEditor() {
           )}
           {saved && (
             <p role="status" className="text-muted-foreground">
-              {t('models.saved')}
+              {t('models.saved', {
+                applied: saved.applied.length,
+                pending: saved.restart_pending.length,
+              })}
+            </p>
+          )}
+          {Boolean(saved?.failed_consumers.length) && (
+            <p role="alert" className="text-destructive">
+              {t('models.failedConsumers')}{' '}
+              {saved?.failed_consumers
+                .map(({ name, error }) => `${name}: ${error}`)
+                .join('; ')}
             </p>
           )}
           {mutation.isError && (
@@ -897,7 +917,7 @@ export function ServerConfigurationEditor() {
                     onChange={(content) => {
                       if (pending || !document) return
                       setBaseline((previous) => previous ?? query.data ?? null)
-                      setSaved(false)
+                      setSaved(null)
                       mutation.reset()
                       preview.reset()
                       setDraft({ ...document, content })
@@ -1078,7 +1098,7 @@ export function ServerConfigurationEditor() {
                   setBaseline(null)
                   preview.reset()
                   mutation.reset()
-                  setSaved(false)
+                  setSaved(null)
                   setIngestHint(false)
                   setSchemaEdits({})
                 }}

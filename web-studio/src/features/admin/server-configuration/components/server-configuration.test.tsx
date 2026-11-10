@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { toast } from 'sonner'
 import { ServerConfigurationEditor } from '#/features/admin/server-configuration/components/server-configuration'
 import type { ModelConfig } from '#/features/admin/server-configuration/lib/config-file-api'
 import en from '#/i18n/locales/en/workspace'
@@ -90,7 +91,10 @@ vi.mock('#/features/connection/hooks/use-app-connection', () => ({
 }))
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string) => key,
+    t: (key: string, options?: { applied?: number; pending?: number }) =>
+      key === 'models.saved' && options
+        ? `${key} ${options.applied}/${options.pending}`
+        : key,
     i18n: { resolvedLanguage: 'en' },
   }),
 }))
@@ -140,7 +144,7 @@ const rerank = {
 const data = {
   file_path: '/server/ov.conf',
   writable: true,
-  restart_required: false,
+  restart_pending: [] as string[],
   restart: { supported: true, instance_id: 'new', restarting: false },
   revision: 'revision',
   models: {
@@ -236,7 +240,12 @@ function mount(
       ),
     }
   })
-  state.save.mockResolvedValue({ revision: 'saved-revision' })
+  state.save.mockResolvedValue({
+    revision: 'saved-revision',
+    applied: [],
+    restart_pending: [],
+    failed_consumers: [],
+  })
   state.restart.mockResolvedValue({
     supported: true,
     instance_id: 'old',
@@ -340,11 +349,13 @@ it('shows file scope, restart and override warnings and blocks saves to read-onl
   mount({
     ...structuredClone(data),
     writable: false,
-    restart_required: true,
+    restart_pending: ['server.port'],
     overrides: { cluster: [], account: ['vlm'] },
   })
   await screen.findByText('/server/ov.conf')
-  expect(screen.getByText('models.restartRequired')).toBeTruthy()
+  expect(screen.getByText(/models.restartRequired/).textContent).toContain(
+    'server.port',
+  )
   expect(screen.getByText('models.fileReadOnly')).toBeTruthy()
   expect(screen.getByText(/models.overrideWarning/).textContent).toContain(
     'default.vlm',
@@ -671,7 +682,12 @@ it('blocks editing through View while a save is pending and closes the stale vie
     dialog.getByLabelText<HTMLInputElement>('models.fields.api_key').readOnly,
   ).toBe(true)
   expect(state.save).toHaveBeenCalledTimes(1)
-  finishSave({})
+  finishSave({
+    revision: 'saved-revision',
+    applied: [],
+    restart_pending: [],
+    failed_consumers: [],
+  })
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(screen.queryByRole('button', { name: 'models.saveAll' })).toBeNull()
 })
@@ -783,7 +799,8 @@ it('shares form edits and whole-file edits across modes, preserving all other se
   )
   await waitFor(() => expect(state.save).toHaveBeenCalledWith(text, 'revision'))
   expect(state.save).toHaveBeenCalledTimes(1)
-  expect(await screen.findByText('models.restartRequired')).toBeTruthy()
+  expect(await screen.findByText('models.saved 0/0')).toBeTruthy()
+  expect(screen.queryByText(/models.restartRequired/)).toBeNull()
 })
 it('blocks invalid JSON from saving or switching, then discards the same draft', async () => {
   mount()
@@ -1018,6 +1035,37 @@ it('reports a recovered instance as a rollback rather than applying the draft', 
     screen.queryByRole('button', { name: 'models.restartService' }),
   ).toBeNull()
 })
+it('reports applied, restart-pending and failed consumers after saving', async () => {
+  const success = vi.spyOn(toast, 'success')
+  mount()
+  await screen.findByText('model-a')
+  await menuAction(section('vlmType'), 0, 'models.moveDown')
+  state.save.mockResolvedValue({
+    revision: 'saved-revision',
+    applied: ['vlm.credentials'],
+    restart_pending: ['server.port'],
+    failed_consumers: [{ name: 'Retriever.reload', error: 'boom' }],
+  })
+  state.get.mockResolvedValue({
+    ...structuredClone(data),
+    content,
+    revision: 'saved-revision',
+    restart_pending: ['server.port'],
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'models.saveAll' }))
+  expect(await screen.findByText('models.saved 1/1')).toBeTruthy()
+  expect(success).toHaveBeenCalledWith('models.saved 1/1')
+  expect(screen.getByText(/models.restartRequired/).textContent).toContain(
+    'server.port',
+  )
+  expect(screen.getByText(/models.failedConsumers/).textContent).toContain(
+    'Retriever.reload: boom',
+  )
+  expect(
+    screen.getByRole('button', { name: 'models.restartService' }),
+  ).toBeTruthy()
+  expect(state.restart).not.toHaveBeenCalled()
+})
 it('does not restart after a save failure and preserves the draft', async () => {
   mount()
   await screen.findByText('model-a')
@@ -1059,7 +1107,7 @@ it.each([false, true])(
         .hasAttribute('disabled'),
     ).toBe(false)
     expect(state.save).toHaveBeenCalledTimes(1)
-    expect(screen.getAllByText('models.saved').length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/models.saved/).length).toBeGreaterThan(0)
     state.get.mockResolvedValue(recovered)
     state.restart.mockResolvedValue({
       supported: true,
@@ -1453,5 +1501,6 @@ it('notes that the separate ingest process needs its own restart after saving in
   fireEvent.click(screen.getByRole('button', { name: 'models.saveAll' }))
   await waitFor(() => expect(state.save).toHaveBeenCalledTimes(1))
   expect(await screen.findByText('models.ingestRestartHint')).toBeTruthy()
-  expect(await screen.findByText('models.restartRequired')).toBeTruthy()
+  expect(await screen.findByText('models.saved 0/0')).toBeTruthy()
+  expect(screen.queryByText(/models.restartRequired/)).toBeNull()
 })

@@ -218,7 +218,13 @@ def _changes(old: dict | None, new: dict | None) -> dict:
 def _mark_secrets(node) -> None:
     if isinstance(node, dict):
         for key, prop in (node.get("properties") or {}).items():
-            if _SECRET_KEY.search(key) and isinstance(prop, dict):
+            # Switches such as forward_api_key match the name pattern but hold no secret.
+            if (
+                _SECRET_KEY.search(key)
+                and isinstance(prop, dict)
+                and "boolean"
+                not in {prop.get("type"), *(b.get("type") for b in prop.get("anyOf", []))}
+            ):
                 prop["format"] = "password"
         for child in node.values():
             _mark_secrets(child)
@@ -395,9 +401,7 @@ def preview_config_file(
 
 def read_config_file(server_overrides: dict | None = None) -> dict:
     path = _path()
-    data, content, config = _read(path, server_overrides)
-    active = OpenVikingConfigSingleton.get_instance()
-    startup_revision = OpenVikingConfigSingleton.get_config_file_revision()
+    data, content, _ = _read(path, server_overrides)
     current = _try_parse(content)
     return {
         "content": _masked_text(content, current),
@@ -409,11 +413,6 @@ def read_config_file(server_overrides: dict | None = None) -> dict:
         "writable": bool(path.stat().st_mode & 0o222)
         and os.access(path, os.W_OK)
         and os.access(path.parent, os.W_OK),
-        "restart_required": (
-            _revision(data) != startup_revision
-            if startup_revision is not None
-            else config.model_dump() != active.model_dump()
-        ),
     }
 
 
@@ -532,7 +531,7 @@ def _config_file_lock(path: Path):
 
 
 def save_config_file(content: str, revision: str, server_overrides: dict | None = None) -> dict:
-    """Save one startup-file revision; never update the running configuration."""
+    """Save one ov.conf revision; ``hot_reload.reload_config_file`` applies it."""
     path = _path()
     with _config_file_lock(path):
         data, current, _ = _read(path, server_overrides)
@@ -554,4 +553,4 @@ def save_config_file(content: str, revision: str, server_overrides: dict | None 
         if output != data:
             _atomic_write(path.with_name(f"{path.name}.studio.bak"), data, 0o600)
             _atomic_write(path, output, mode)
-    return {"revision": _revision(output), "restart_required": True}
+    return {"revision": _revision(output)}

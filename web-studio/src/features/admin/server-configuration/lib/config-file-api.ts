@@ -28,9 +28,16 @@ export type ConfigFileConfiguration = ConfigFileDraft & {
   revision: string
   file_path?: string
   writable?: boolean
-  restart_required?: boolean
+  restart_pending?: string[]
+  reload_error?: string | null
   restart?: RestartStatus
   overrides?: { cluster: string[]; account: string[] }
+}
+export type ConfigFileSaveResult = {
+  revision: string
+  applied: string[]
+  restart_pending: string[]
+  failed_consumers: { name: string; error: string }[]
 }
 export type RestartStatus = {
   supported: boolean
@@ -218,7 +225,7 @@ export function createConfigFileApi(
         }),
       ),
     save: (content: string, revision: string) =>
-      getOvResult<{ revision: string; restart_required: boolean }>(
+      getOvResult<ConfigFileSaveResult>(
         client.patch({
           url,
           query: { source: 'file' },

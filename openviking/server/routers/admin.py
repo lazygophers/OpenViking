@@ -875,6 +875,7 @@ async def get_cluster_configuration(
     """Return the cluster layer's explicit runtime configuration."""
     runtime_config = _get_runtime_config_manager()
     if source == "file":
+        from openviking.config import hot_reload
         from openviking.config.config_file import read_config_file
 
         response.headers["Cache-Control"] = "no-store"
@@ -896,6 +897,7 @@ async def get_cluster_configuration(
             "account": [key for key in model_kinds if (account or {}).get(key) is not None],
         }
         result["restart"] = request.app.state.restart_controller.status()
+        result.update(hot_reload.status())
         return Response(status="ok", result=result)
     settings = await runtime_config.get_settings(ConfigScope.cluster())
     return Response(status="ok", result={"settings": settings})
@@ -959,6 +961,7 @@ async def patch_cluster_configuration(
     if dry_run and (source != "file" or body.content is None):
         raise InvalidArgumentError("dry_run requires source=file and full file content")
     if source == "file":
+        from openviking.config import hot_reload
         from openviking.config.config_file import preview_config_file, save_config_file
 
         server_overrides = getattr(request.app.state, "server_config_overrides", None)
@@ -976,6 +979,11 @@ async def patch_cluster_configuration(
                         raise ValueError("File saves require full content and no model settings")
                     result = await asyncio.to_thread(
                         save_config_file, body.content, body.revision or "", server_overrides
+                    )
+                    result.update(
+                        await hot_reload.reload_config_file(
+                            server_overrides, get_service().runtime_config_manager
+                        )
                     )
             except ValueError as exc:
                 raise InvalidArgumentError(str(exc)) from exc

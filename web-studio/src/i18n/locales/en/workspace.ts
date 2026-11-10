@@ -982,8 +982,7 @@ const workspace = {
       discardAll: 'Discard changes',
       saveAll: 'Save configuration',
       reloadFile: 'Reload file (discard unsaved edits first)',
-      restartRequired:
-        'File settings differ from running settings. Restart the server to apply them.',
+      restartRequired: 'These settings take effect after a server restart:',
       fileReadOnly:
         'The configuration file is read-only. Saving is unavailable.',
       overrideWarning:
@@ -1120,7 +1119,9 @@ const workspace = {
       apiBase: 'API URL',
       remove: 'Remove credential',
       saving: 'Saving...',
-      saved: 'Saved to ov.conf. Restart the server to apply changes.',
+      saved:
+        'Saved. {{applied}} change(s) applied now; {{pending}} need a restart.',
+      failedConsumers: 'Some components failed to apply the new settings:',
       saveAndRestart: 'Save and restart',
       restartService: 'Restart service',
       restarting: 'Restarting the service, waiting for the connection…',

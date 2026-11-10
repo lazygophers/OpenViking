@@ -28,7 +28,7 @@ import asyncio
 import threading
 import time
 from concurrent.futures import Future as ConcurrentFuture
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Awaitable, Callable, Generic, Iterable, Optional, TypeVar
 
@@ -138,6 +138,8 @@ class ConfigChangeEvent:
     old_config: Any
     new_config: Any
     reason: "ConfigChangeReason"
+    # (consumer name, error) appended during delivery; failures are not rolled back.
+    failures: list[tuple[str, str]] = field(default_factory=list, compare=False)
 
 
 class ConfigChangeReason(str, Enum):
@@ -667,8 +669,10 @@ class RuntimeConfigManager(Generic[C, A]):
                 continue
             try:
                 await registration.consumer(event)
-            except Exception:
+            except Exception as exc:
                 logger.exception("Config change consumer failed")
+                consumer = registration.consumer
+                event.failures.append((getattr(consumer, "__qualname__", repr(consumer)), str(exc)))
 
     def _lock_for(self, scope: ConfigScope):
         key = (scope.kind.value, scope.key)
