@@ -401,7 +401,7 @@ const titles: Record<EditableModelKind, string> = {
 }
 const policies: FieldSpec[] = [
   { key: 'max_retries', type: 'number', min: 0 },
-  { key: 'max_concurrent', type: 'number', min: 1 },
+  { key: 'max_concurrent', type: 'number', min: 1, restart: true },
   { key: 'circuit_breaker', type: 'json' },
 ]
 

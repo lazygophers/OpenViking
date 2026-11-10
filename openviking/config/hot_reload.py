@@ -90,8 +90,17 @@ def status() -> dict:
     }
 
 
-async def reload_config_file(server_overrides: dict | None = None, manager=None) -> dict:
-    """Apply the current ov.conf; return applied, restart-pending and failed-consumer lists."""
+async def reload_config_file(
+    server_overrides: dict | None = None,
+    manager=None,
+    agent_evolution_override=None,
+) -> dict:
+    """Apply the current ov.conf; return applied, restart-pending and failed-consumer lists.
+
+    ``agent_evolution_override`` re-applies the ``server.agent_evolution`` value the
+    service captured at startup (``OpenVikingService.set_agent_evolution_config``) on
+    top of the file config, so replacing the base config does not drop the overlay.
+    """
     startup = _startup_view(server_overrides)
     try:
         data, content, config = _read(_path(), server_overrides)
@@ -113,7 +122,12 @@ async def reload_config_file(server_overrides: dict | None = None, manager=None)
     if manager is None:
         set_openviking_config(config)
     else:
+        if agent_evolution_override is not None:
+            config = config.model_copy(
+                update={"agent_evolution": agent_evolution_override.model_copy(deep=True)}
+            )
         failures = (await manager.replace_base_config(config)).failures
+    _apply_server_config(view, changed)
     _state.update(
         revision=revision,
         view=view,
@@ -125,3 +139,36 @@ async def reload_config_file(server_overrides: dict | None = None, manager=None)
         "restart_pending": status()["restart_pending"],
         "failed_consumers": [{"name": name, "error": error} for name, error in failures],
     }
+
+
+def _apply_server_config(view: dict, changed: list[str]) -> None:
+    """Copy changed hot ``server.*`` fields onto the running ``ServerConfig`` in place.
+
+    ``app.state.config`` and ``dependencies._server_config`` hold the same object
+    (server/app.py ``create_app``), so mutating it keeps every reference live.
+    Restart-only server fields keep their startup values until a restart; in a
+    hot section with flagged subfields (``user_config_defaults``), only the
+    flagged subfield keeps its startup value.
+    """
+    from openviking.server.config import ServerConfig
+    from openviking.server.dependencies import get_server_config
+
+    live = get_server_config()
+    if live is None or not view.get("server"):
+        return
+    new_server = ServerConfig.model_validate(view["server"])
+    for path in changed:
+        if not path.startswith("server."):
+            continue
+        key, _, sub = path[len("server.") :].partition(".")
+        if _restart_only(f"server.{key}"):
+            continue
+        value = getattr(new_server, key)
+        # Keep startup values of flagged subfields (e.g. user_config_defaults.
+        # memory_policy) until restart, even when a hot sibling triggers the copy.
+        section = getattr(live, key, None)
+        if section is not None:
+            for name in type(section).model_fields:
+                if _restart_only(f"server.{key}.{name}"):
+                    setattr(value, name, getattr(section, name))
+        setattr(live, key, value)

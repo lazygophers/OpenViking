@@ -284,6 +284,16 @@ class OpenVikingService:
         self._agent_evolution_base_config = config.model_copy(deep=True)
         self._session_service.set_agent_evolution_config(config)
 
+    @property
+    def agent_evolution_base_config(self) -> AgentEvolutionConfig:
+        """The ``server.agent_evolution`` value overlaid onto the runtime-config base.
+
+        Hot reload must re-apply it after the file config
+        (``hot_reload.reload_config_file``), matching the startup overlay built in
+        ``_init_runtime_config_manager``.
+        """
+        return self._agent_evolution_base_config.model_copy(deep=True)
+
     async def apply_agent_evolution_config(self) -> None:
         """Apply the legacy server value to an already initialized manager."""
         manager = self._runtime_config_manager

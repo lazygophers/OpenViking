@@ -902,7 +902,7 @@ it.each(['vlmType', 'embeddingType'])(
     const field = within(dialog).getByLabelText<HTMLInputElement>(
       kind === 'vlmType'
         ? 'models.fields.model'
-        : 'models.fields.max_concurrent',
+        : /^models\.fields\.max_concurrent/,
     )
     fireEvent.change(field, {
       target: { value: kind === 'vlmType' ? 'submitted' : '20' },

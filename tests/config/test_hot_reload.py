@@ -127,14 +127,14 @@ def _restart_only_paths(schema: dict) -> set[str]:
 
     def walk(node, prefix, seen=frozenset()):
         ref, target = resolve(node)
-        if ref in seen:  # recursive definitions
+        if ref and ref in seen:  # recursive definitions
             return
         for key, prop in (target.get("properties") or {}).items():
             path = f"{prefix}{key}"
             if prop.get(hot_reload.RESTART_FLAG):
                 yield path
             else:
-                yield from walk(prop, f"{path}.", seen | {ref})
+                yield from walk(prop, f"{path}.", seen | ({ref} if ref else frozenset()))
 
     return set(walk(schema, ""))
 
@@ -181,6 +181,82 @@ def test_schema_flags_exactly_the_audited_restart_only_fields():
     assert {p for p in flagged if not p.startswith("server.")} == AUDITED_RESTART_ONLY
 
 
+# Audit result (ticket 03): server.* fields whose consumers capture the value at
+# startup (bootstrap/app create_app, auth plugin initialize, session-service
+# setters). Hot server fields (public_base_url, upload_signed_ttl_seconds,
+# temp_upload.*, user_config_defaults.add_targets.*, profile_enabled) are read
+# per request from the live ServerConfig and stay unflagged.
+AUDITED_SERVER_RESTART_ONLY = {
+    "server.host",
+    "server.port",
+    "server.workers",
+    "server.executor_threads",
+    "server.timeout_keep_alive",
+    "server.auth_mode",
+    "server.root_api_key",
+    "server.oidc",
+    "server.ldap",
+    "server.cors_origins",
+    "server.with_bot",
+    "server.bot_api_url",
+    "server.encryption_enabled",
+    "server.api_key_hashing_enabled",
+    "server.api_key_watch_enabled",
+    "server.api_key_watch_interval_seconds",
+    "server.account_store",
+    "server.trusted_identity_flush_interval_seconds",
+    "server.trusted_identity_pending_max_size",
+    "server.observability",
+    "server.usage_reporter",
+    "server.ttl_adapter",
+    "server.agent_evolution",
+    "server.tool_output_externalization",
+    "server.user_config_defaults.memory_policy",
+    "server.user_config_defaults.auto_commit_policy",
+}
+
+
+def test_schema_flags_exactly_the_audited_server_restart_only_fields():
+    flagged = {p for p in _restart_only_paths(config_schema()) if p.startswith("server.")}
+    assert flagged == AUDITED_SERVER_RESTART_ONLY
+
+
+async def test_hot_server_fields_apply_in_place_and_restart_fields_do_not(ov_conf, monkeypatch):
+    from openviking.server import dependencies
+    from openviking.server.config import ServerConfig
+
+    _, raw = ov_conf
+    live = ServerConfig()
+    monkeypatch.setattr(dependencies, "_server_config", live)
+    raw["server"] = {
+        "public_base_url": "https://example.com",
+        "port": 2000,
+        "temp_upload": {"ttl_seconds": 120},
+        "user_config_defaults": {
+            "add_targets": {"resource_uri": "viking://resources/shared-target"},
+            "memory_policy": {"memory_types": ["self"]},
+        },
+    }
+    raw["vlm"]["temperature"] = 0.9
+    _save(raw)
+    result = await hot_reload.reload_config_file()
+    # Per-request readers (mcp_endpoint, resources router, TempUploadStore,
+    # user_config defaults) see the hot values on the same object.
+    assert live.public_base_url == "https://example.com"
+    assert live.temp_upload.ttl_seconds == 120
+    assert live.user_config_defaults.add_targets.resource_uri == "viking://resources/shared-target"
+    # Restart-only fields keep their startup values.
+    assert live.port == 1933
+    assert live.user_config_defaults.memory_policy is None
+    assert result["restart_pending"] == [
+        "server.port",
+        "server.user_config_defaults.memory_policy",
+    ]
+    assert "server.public_base_url" in result["applied"]
+    assert "server.temp_upload.ttl_seconds" in result["applied"]
+    assert "server.port" not in result["applied"]
+
+
 async def test_audited_restart_only_change_is_pending_and_hot_change_applies(ov_conf, tmp_path):
     _, raw = ov_conf
     raw["storage"]["workspace"] = str(tmp_path / "moved")
@@ -193,6 +269,37 @@ async def test_audited_restart_only_change_is_pending_and_hot_change_applies(ov_
     assert not any(path.startswith("storage.") for path in result["applied"])
     assert "retrieval.recall_rewrite_timeout_s" in result["applied"]
     assert get_openviking_config().retrieval.recall_rewrite_timeout_s == 7.5
+
+
+async def test_reload_preserves_startup_agent_evolution_overlay(ov_conf):
+    # Startup overlays server.agent_evolution onto the runtime-config base
+    # (service/core.py _init_runtime_config_manager); a reload of the file config
+    # (top-level agent_evolution) must not drop that overlay.
+    from openviking_cli.utils.config.agent_evolution_config import AgentEvolutionConfig
+
+    _, raw = ov_conf
+    raw["agent_evolution"] = {"enabled": False}
+    raw["server"] = {"agent_evolution": {"enabled": True}}
+    raw["vlm"]["temperature"] = 0.9
+    _save(raw)
+    base = get_openviking_config().model_copy(
+        update={"agent_evolution": AgentEvolutionConfig(enabled=True)}
+    )
+    manager = manager_over_source(MemoryConfigSource(), base_config=base)
+    await manager.initialize()
+    result = await hot_reload.reload_config_file(
+        manager=manager, agent_evolution_override=AgentEvolutionConfig(enabled=True)
+    )
+    assert "vlm.temperature" in result["applied"]
+    assert manager._base_config.agent_evolution.enabled is True
+
+    # Without the override the file value would clobber the startup overlay.
+    bare = manager_over_source(MemoryConfigSource(), base_config=base)
+    await bare.initialize()
+    raw["vlm"]["temperature"] = 0.8
+    _save(raw)
+    await hot_reload.reload_config_file(manager=bare)
+    assert bare._base_config.agent_evolution.enabled is False
 
 
 async def test_invalid_file_leaves_running_config_unchanged_and_exposes_error(ov_conf):

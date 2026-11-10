@@ -32,6 +32,7 @@ from openviking_cli.utils.config.consts import (
     OPENVIKING_CONFIG_ENV,
     SYSTEM_CONFIG_DIR,
 )
+from openviking_cli.utils.config.runtime_field import RESTART_REQUIRED
 from openviking_cli.utils.config.ttl_config import TTLConfig
 
 logger = get_logger(__name__)
@@ -144,6 +145,9 @@ class UserConfig(BaseModel):
 
     add_targets: AddTargetsConfig = Field(default_factory=AddTargetsConfig)
     memory_policy: Optional[UserMemoryPolicy] = Field(
+        # Deployment default captured by the session service at startup (app.py
+        # ``_configure_session_runtime``); a change only fully applies after restart.
+        json_schema_extra=RESTART_REQUIRED,
         default=None,
         description=(
             "Memory extraction policy applied on session commit (self/peer memory "
@@ -211,6 +215,8 @@ class UserConfigDefaults(UserConfig):
     """Deployment defaults for users without persisted overrides."""
 
     auto_commit_policy: Optional[Dict[str, Any]] = Field(
+        # Captured by the session service at startup (app.py ``_configure_session_runtime``).
+        json_schema_extra=RESTART_REQUIRED,
         default=None,
         description=(
             "Default automatic session-commit policy (pending token / message count "
@@ -556,10 +562,23 @@ class AccountStoreConfig(BaseModel):
 class ServerConfig(BaseModel):
     """OpenViking HTTP server configuration."""
 
-    host: str = Field(default="127.0.0.1", description="Address the HTTP server binds to.")
-    port: int = Field(default=1933, description="Port the HTTP server listens on.")
-    workers: int = Field(default=1, description="Number of uvicorn worker processes.")
+    host: str = Field(
+        json_schema_extra=RESTART_REQUIRED,
+        default="127.0.0.1",
+        description="Address the HTTP server binds to.",
+    )
+    port: int = Field(
+        json_schema_extra=RESTART_REQUIRED,
+        default=1933,
+        description="Port the HTTP server listens on.",
+    )
+    workers: int = Field(
+        json_schema_extra=RESTART_REQUIRED,
+        default=1,
+        description="Number of uvicorn worker processes.",
+    )
     executor_threads: int = Field(
+        json_schema_extra=RESTART_REQUIRED,
         default=0,
         ge=0,
         description=(
@@ -576,6 +595,7 @@ class ServerConfig(BaseModel):
     # connections the client still believes are reusable, causing sporadic
     # connection-reset / EOF errors.
     timeout_keep_alive: int = Field(
+        json_schema_extra=RESTART_REQUIRED,
         default=5,
         description=(
             "Seconds an idle HTTP keep-alive connection stays open; set above the idle "
@@ -583,6 +603,7 @@ class ServerConfig(BaseModel):
         ),
     )
     auth_mode: Optional[str] = Field(
+        json_schema_extra=RESTART_REQUIRED,
         default=None,
         description=(
             "Authentication mode (api_key, trusted, dev, oidc, ldap); unset means api_key "
@@ -590,37 +611,46 @@ class ServerConfig(BaseModel):
         ),
     )  # If None, auto-detect based on root_api_key
     root_api_key: Optional[str] = Field(
+        json_schema_extra=RESTART_REQUIRED,
         default=None,
         description="Root administrator API key; setting it enables api_key mode by default.",
     )
     # OIDC/LDAP authentication configuration
-    oidc: Optional[OIDCConfig] = None
-    ldap: Optional[LDAPConfig] = None
+    oidc: Optional[OIDCConfig] = Field(json_schema_extra=RESTART_REQUIRED, default=None)
+    ldap: Optional[LDAPConfig] = Field(json_schema_extra=RESTART_REQUIRED, default=None)
     profile_enabled: bool = Field(
         default=False,
         description="Allow per-request cProfile output via the ?profile= query parameter.",
     )
     cors_origins: List[str] = Field(
+        json_schema_extra=RESTART_REQUIRED,
         default_factory=lambda: ["*"],
         description='Origins allowed by CORS; ["*"] allows any origin.',
     )
     with_bot: bool = Field(
-        default=False, description="Enable the Bot API proxy to VikingBot."
+        json_schema_extra=RESTART_REQUIRED,
+        default=False,
+        description="Enable the Bot API proxy to VikingBot.",
     )  # Enable Bot API proxy to Vikingbot
     bot_api_url: str = Field(
+        json_schema_extra=RESTART_REQUIRED,
         default="http://localhost:18790",
         description="VikingBot OpenAPIChannel URL used by the Bot API proxy.",
     )  # Vikingbot OpenAPIChannel URL (default port)
     encryption_enabled: bool = Field(
-        default=False, description="Enable file-level AES encryption of stored data."
+        json_schema_extra=RESTART_REQUIRED,
+        default=False,
+        description="Enable file-level AES encryption of stored data.",
     )  # Whether file-level AES encryption is enabled
     api_key_hashing_enabled: bool = Field(
+        json_schema_extra=RESTART_REQUIRED,
         default=False,
         description="Store API keys as Argon2id hashes instead of relying on file encryption.",
     )  # Whether API key Argon2id hashing is enabled (default: false, rely on file encryption)
     # When true, poll the shared key store and reload the in-memory index on change so
     # read replicas pick up writer-side user add/rotate/remove. Default off (single writer).
     api_key_watch_enabled: bool = Field(
+        json_schema_extra=RESTART_REQUIRED,
         default=False,
         description=(
             "Poll the shared key store and reload on change so read replicas see "
@@ -629,24 +659,36 @@ class ServerConfig(BaseModel):
     )
     # Poll interval; each check only stats registry files and reads fully on change.
     api_key_watch_interval_seconds: float = Field(
-        default=30.0, description="Seconds between key store change checks."
+        json_schema_extra=RESTART_REQUIRED,
+        default=30.0,
+        description="Seconds between key store change checks.",
     )
-    account_store: AccountStoreConfig = Field(default_factory=AccountStoreConfig)
+    account_store: AccountStoreConfig = Field(
+        json_schema_extra=RESTART_REQUIRED, default_factory=AccountStoreConfig
+    )
     # Trusted-mode identity registration is batched in memory; 0 disables it.
     trusted_identity_flush_interval_seconds: float = Field(
-        300.0,
+        json_schema_extra=RESTART_REQUIRED,
+        default=300.0,
         ge=0,
         description="Seconds between flushes of batched trusted-mode identity registrations; 0 disables batching.",
     )
     trusted_identity_pending_max_size: int = Field(
-        10_000,
+        json_schema_extra=RESTART_REQUIRED,
+        default=10_000,
         gt=0,
         description="Maximum trusted-mode identities buffered before a flush.",
     )
-    observability: ObservabilityConfig = Field(default_factory=ObservabilityConfig)
-    usage_reporter: UsageReporterConfig = Field(default_factory=UsageReporterConfig)
+    observability: ObservabilityConfig = Field(
+        json_schema_extra=RESTART_REQUIRED, default_factory=ObservabilityConfig
+    )
+    usage_reporter: UsageReporterConfig = Field(
+        json_schema_extra=RESTART_REQUIRED, default_factory=UsageReporterConfig
+    )
     # Built-in Redis TTL; disabled unless explicitly configured.
-    ttl_adapter: Optional[TTLAdapterConfig] = None
+    ttl_adapter: Optional[TTLAdapterConfig] = Field(
+        json_schema_extra=RESTART_REQUIRED, default=None
+    )
     # Public-facing base URL emitted in MCP-issued upload instructions. See
     # ``openviking.server.mcp_endpoint._resolve_public_base_url`` for the full
     # resolution chain: env var > this field > X-Forwarded-Host/Proto > Host header
@@ -665,9 +707,12 @@ class ServerConfig(BaseModel):
     )
     temp_upload: TempUploadConfig = Field(default_factory=TempUploadConfig)
     user_config_defaults: UserConfigDefaults = Field(default_factory=UserConfigDefaults)
-    agent_evolution: AgentEvolutionConfig = Field(default_factory=AgentEvolutionConfig)
+    agent_evolution: AgentEvolutionConfig = Field(
+        json_schema_extra=RESTART_REQUIRED, default_factory=AgentEvolutionConfig
+    )
     tool_output_externalization: ToolOutputExternalizationConfig = Field(
-        default_factory=ToolOutputExternalizationConfig
+        json_schema_extra=RESTART_REQUIRED,
+        default_factory=ToolOutputExternalizationConfig,
     )
 
     @field_validator("user_config_defaults", mode="before")

@@ -980,9 +980,12 @@ async def patch_cluster_configuration(
                     result = await asyncio.to_thread(
                         save_config_file, body.content, body.revision or "", server_overrides
                     )
+                    service = get_service()
                     result.update(
                         await hot_reload.reload_config_file(
-                            server_overrides, get_service().runtime_config_manager
+                            server_overrides,
+                            service.runtime_config_manager,
+                            service.agent_evolution_base_config,
                         )
                     )
             except ValueError as exc:

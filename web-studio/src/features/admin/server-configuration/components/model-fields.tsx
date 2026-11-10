@@ -1,5 +1,6 @@
 import type { ModelConfig } from '#/features/admin/server-configuration/lib/config-file-api'
 import { PLAIN_INPUT_PROPS } from '#/shared/lib/form-input'
+import { Badge } from '#/shared/ui/badge'
 import { Button } from '#/shared/ui/button'
 import { Field, FieldLabel } from '#/shared/ui/field'
 import { Input } from '#/shared/ui/input'
@@ -26,6 +27,8 @@ export type FieldSpec = {
   options?: string[]
   required?: boolean
   min?: number
+  // ov.conf field captured at startup: change only applies after a server restart.
+  restart?: boolean
 }
 export const providers: Record<EditableModelKind, string[]> = {
   vlm: [
@@ -179,8 +182,11 @@ export function ModelFields({
           })
         return (
           <Field key={field.key} className="gap-2">
-            <FieldLabel htmlFor={id} className="text-xs">
+            <FieldLabel htmlFor={id} className="flex items-center gap-2 text-xs">
               {label}
+              {field.restart ? (
+                <Badge variant="outline">{t('models.schemaRestartRequired')}</Badge>
+              ) : null}
             </FieldLabel>
             {field.options ? (
               <Select

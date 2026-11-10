@@ -59,6 +59,7 @@ from openviking.session.memory.session_extract_context_provider import SessionEx
 from openviking_cli.exceptions import OpenVikingError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config import get_openviking_config
+from openviking_cli.utils.config.agent_evolution_config import AgentEvolutionConfig
 
 
 def _uid() -> str:
@@ -149,6 +150,8 @@ class _FakeService:
         self.viking_fs = _FakeVikingFS()
         self.sessions = self
         self.runtime_config_manager = manager_over_source(MemoryConfigSource())
+        self._agent_evolution_base_config = AgentEvolutionConfig()
+        self.agent_evolution_base_config = AgentEvolutionConfig()
         self.account_lease = {"lease_ref": "account-provisioning"}
         self.account_lock_events = []
         self.workspace_leases = []
