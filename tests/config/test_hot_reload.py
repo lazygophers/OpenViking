@@ -140,6 +140,8 @@ def _restart_only_paths(schema: dict) -> set[str]:
 
 
 # Audit result (ticket 03): fields whose consumers capture the value at startup.
+# The `rerank` and `log` sections were audited restart-only but became hot when
+# their consumers registered update consumers (config/consumers.py, ticket 05).
 AUDITED_RESTART_ONLY = {
     "default_account",
     "default_user",
@@ -148,7 +150,6 @@ AUDITED_RESTART_ONLY = {
     "embedding.max_concurrent",
     "vlm.max_concurrent",
     "query_planner.max_concurrent",
-    "rerank",
     "rules",
     "retrieval.enable_intent",
     "retrieval.recall_intent_timeout_s",
@@ -167,7 +168,6 @@ AUDITED_RESTART_ONLY = {
     "enable_watch_scheduler",
     "watch_leader_provider",
     "reconcile_system_assets_on_startup",
-    "log",
     "memory.session_auto_commit",
     "expiry",
     "oauth",
@@ -333,3 +333,118 @@ def test_boolean_secret_named_fields_are_not_password_inputs():
     walk(config_schema())
     assert formats["forward_api_key"] == {None}
     assert formats["api_key"] == {"password"}
+
+
+async def test_vlm_model_change_uses_new_model_on_next_call(ov_conf, monkeypatch):
+    from openviking.config.vlm import AccountVLMProvider
+    from openviking.models.vlm.token_usage import TokenUsageTracker
+
+    clients = []
+
+    class Client:
+        def __init__(self, config):
+            self.model = config["model"]
+            self._token_tracker = TokenUsageTracker()
+            clients.append(self)
+
+        async def get_completion_async(self, prompt, max_tokens, **kwargs):
+            return f"{self.model}:{max_tokens}"
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("openviking.models.vlm.VLMFactory.create", Client)
+    manager = await _manager()
+    provider = AccountVLMProvider(manager)
+    _, raw = ov_conf
+
+    handle = await provider.get_vlm("acct")
+    assert await handle.get_completion_async("p", max_tokens=8) == "gpt-4o:8"
+
+    raw["vlm"]["model"] = "glm-4.6v"
+    _save(raw)
+    result = await hot_reload.reload_config_file(manager=manager)
+    assert "vlm.model" in result["applied"]
+    handle = await provider.get_vlm("acct")
+    assert await handle.get_completion_async("p", max_tokens=8) == "glm-4.6v:8"
+
+
+async def test_log_output_change_writes_to_new_path(ov_conf):
+    import logging
+
+    from openviking.config.consumers import apply_log_config_change
+
+    path, raw = ov_conf
+    manager = await _manager()
+    manager.add_update_consumer(
+        scope=ScopeKind.CLUSTER, sections={"log"}, consumer=apply_log_config_change
+    )
+    new_log = path.parent / "reloaded.log"
+    raw["log"] = {"output": str(new_log)}
+    _save(raw)
+    result = await hot_reload.reload_config_file(manager=manager)
+    assert "log.output" in result["applied"]
+    logging.getLogger("openviking.hot_reload_test").warning("log hot-switch marker")
+    assert "log hot-switch marker" in new_log.read_text(encoding="utf-8")
+
+    # Restore the stdout handler so later tests do not log into this tmp file.
+    raw.pop("log", None)
+    _save(raw)
+    await hot_reload.reload_config_file(manager=manager)
+
+
+async def test_registered_consumers_isolate_failures_and_others_switch(ov_conf, monkeypatch):
+    from types import SimpleNamespace
+
+    from openviking.config import consumers
+    from openviking.config.consumers import rerank_config_consumer
+    from openviking.config.vlm import AccountVLMProvider
+    from openviking.models.vlm.token_usage import TokenUsageTracker
+
+    class Client:
+        def __init__(self, config):
+            self.model = config["model"]
+            self._token_tracker = TokenUsageTracker()
+
+        async def get_completion_async(self, prompt, max_tokens, **kwargs):
+            return f"{self.model}:{max_tokens}"
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr("openviking.models.vlm.VLMFactory.create", Client)
+    manager = await _manager()
+    provider = AccountVLMProvider(manager)
+    fs = SimpleNamespace(rerank_config=None)
+    manager.add_update_consumer(
+        scope=ScopeKind.CLUSTER,
+        sections={"rerank"},
+        consumer=rerank_config_consumer(lambda: fs),
+    )
+    manager.add_update_consumer(
+        scope=ScopeKind.CLUSTER,
+        sections={"log"},
+        consumer=consumers.apply_log_config_change,
+    )
+
+    def broken_reconfigure():
+        raise RuntimeError("log sink unreachable")
+
+    monkeypatch.setattr(
+        "openviking_cli.utils.logger.reconfigure_logging", broken_reconfigure
+    )
+    _, raw = ov_conf
+    raw["vlm"]["model"] = "vlm-hot"
+    raw["rerank"] = {"threshold": 0.5}
+    raw["log"] = {"level": "ERROR"}
+    raw["retrieval"] = {"recall_rewrite_timeout_s": 3.5}
+    _save(raw)
+    result = await hot_reload.reload_config_file(manager=manager)
+    assert [item["name"] for item in result["failed_consumers"]] == [
+        "apply_log_config_change"
+    ]
+    assert result["failed_consumers"][0]["error"] == "log sink unreachable"
+    # VLM and rerank consumers already switched; no rollback.
+    handle = await provider.get_vlm("acct")
+    assert await handle.get_completion_async("p", max_tokens=1) == "vlm-hot:1"
+    assert fs.rerank_config.threshold == 0.5

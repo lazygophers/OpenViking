@@ -132,10 +132,22 @@ class AccountEmbeddingProvider:
             sections={"embedding"},
             consumer=self._on_change,
         )
+        config_events.add_update_consumer(
+            scope=ScopeKind.CLUSTER,
+            sections={"embedding"},
+            consumer=self._on_cluster_change,
+        )
 
     async def _on_change(self, event) -> None:
         if event.scope.key:
             await self.invalidate(event.scope.key)
+
+    async def _on_cluster_change(self, event) -> None:
+        del event
+        with self._lock:
+            account_ids = list(self._cache)
+        for account_id in account_ids:
+            await self.invalidate(account_id)
 
     async def invalidate(self, account_id: str) -> None:
         async with self._account_locks.acquire(account_id):

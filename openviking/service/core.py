@@ -355,6 +355,23 @@ class OpenVikingService:
         self._session_service.set_runtime_config_manager(manager)
         register_parser_config_consumer(manager)
         self._vlm_resolver = AccountVLMProvider(manager)
+        # Model clients and log config rebuilt in place after an ov.conf reload
+        # (openviking/config/consumers.py); failures surface as failed_consumers.
+        from openviking.config.consumers import (
+            apply_log_config_change,
+            rerank_config_consumer,
+        )
+
+        manager.add_update_consumer(
+            scope=ScopeKind.CLUSTER,
+            sections={"log"},
+            consumer=apply_log_config_change,
+        )
+        manager.add_update_consumer(
+            scope=ScopeKind.CLUSTER,
+            sections={"rerank"},
+            consumer=rerank_config_consumer(lambda: self._viking_fs),
+        )
         if self._queue_manager is not None:
             self._queue_manager.set_runtime_config_manager(manager)
             self._queue_manager.set_vlm_resolver(self._vlm_resolver)

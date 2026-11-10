@@ -339,7 +339,6 @@ class OpenVikingConfig(BaseModel):
     )
 
     rerank: RerankConfig = Field(
-        json_schema_extra=RESTART_REQUIRED,
         default_factory=RerankConfig,
         description="Rerank configuration",
     )
@@ -611,7 +610,6 @@ class OpenVikingConfig(BaseModel):
     )
 
     log: LogConfig = Field(
-        json_schema_extra=RESTART_REQUIRED,
         default_factory=LogConfig,
         description="Logging configuration",
     )
