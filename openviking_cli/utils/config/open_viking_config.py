@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from openviking_cli.session.user_id import UserIdentifier
+from openviking_cli.utils.config.runtime_field import RESTART_REQUIRED
 
 from .agent_evolution_config import AgentEvolutionConfig
 from .cache_config import CacheConfig
@@ -290,14 +291,19 @@ class OpenVikingConfig(BaseModel):
     """Main configuration for OpenViking."""
 
     default_account: Optional[str] = Field(
-        default="default", description="Default account identifier"
+        json_schema_extra=RESTART_REQUIRED,
+        default="default",
+        description="Default account identifier",
     )
-    default_user: Optional[str] = Field(default="default", description="Default user identifier")
+    default_user: Optional[str] = Field(
+        json_schema_extra=RESTART_REQUIRED, default="default", description="Default user identifier"
+    )
     default_agent: Optional[str] = Field(
         default=None,
         description="Deprecated and ignored. User is the only data-plane identity.",
     )
     service_name: str = Field(
+        json_schema_extra=RESTART_REQUIRED,
         default=DEFAULT_SERVICE_NAME,
         description="OpenViking deployment name shared by cache namespaces and OTel defaults",
     )
@@ -308,7 +314,9 @@ class OpenVikingConfig(BaseModel):
     )
 
     storage: StorageConfig = Field(
-        default_factory=StorageConfig, description="Storage configuration"
+        json_schema_extra=RESTART_REQUIRED,
+        default_factory=StorageConfig,
+        description="Storage configuration",
     )
 
     parser: ParserRuntimeConfig = Field(
@@ -330,9 +338,14 @@ class OpenVikingConfig(BaseModel):
         ),
     )
 
-    rerank: RerankConfig = Field(default_factory=RerankConfig, description="Rerank configuration")
+    rerank: RerankConfig = Field(
+        json_schema_extra=RESTART_REQUIRED,
+        default_factory=RerankConfig,
+        description="Rerank configuration",
+    )
 
     rules: RulesConfig = Field(
+        json_schema_extra=RESTART_REQUIRED,
         default_factory=RulesConfig,
         description="Rule compilation and applicability model configuration",
     )
@@ -343,22 +356,28 @@ class OpenVikingConfig(BaseModel):
     )
 
     grep: GrepConfig = Field(
+        json_schema_extra=RESTART_REQUIRED,
         default_factory=GrepConfig,
         description="Grep engine configuration",
     )
 
     glob: GlobConfig = Field(
+        json_schema_extra=RESTART_REQUIRED,
         default_factory=GlobConfig,
         description="Glob engine configuration",
     )
 
     # Encryption configuration
     encryption: EncryptionConfig = Field(
-        default_factory=EncryptionConfig, description="Encryption configuration"
+        json_schema_extra=RESTART_REQUIRED,
+        default_factory=EncryptionConfig,
+        description="Encryption configuration",
     )
 
     git: GitConfig = Field(
-        default_factory=GitConfig, description="Git version control configuration"
+        json_schema_extra=RESTART_REQUIRED,
+        default_factory=GitConfig,
+        description="Git version control configuration",
     )
 
     pdf: PDFConfig = Field(default_factory=PDFConfig, description="PDF parsing configuration")
@@ -425,6 +444,7 @@ class OpenVikingConfig(BaseModel):
     )
 
     compile_api: CompileApiConfig = Field(
+        json_schema_extra=RESTART_REQUIRED,
         default_factory=CompileApiConfig,
         description="External Compile task API configuration",
     )
@@ -434,9 +454,12 @@ class OpenVikingConfig(BaseModel):
         description="External Connector service configuration for data import",
     )
 
-    gateway: EmbeddedGatewayConfig = Field(default_factory=EmbeddedGatewayConfig)
+    gateway: EmbeddedGatewayConfig = Field(
+        json_schema_extra=RESTART_REQUIRED, default_factory=EmbeddedGatewayConfig
+    )
 
     enable_watch_scheduler: bool = Field(
+        json_schema_extra=RESTART_REQUIRED,
         default=True,
         description=(
             "Whether this node may become the Watch scheduler leader that polls due "
@@ -445,6 +468,7 @@ class OpenVikingConfig(BaseModel):
         ),
     )
     watch_leader_provider: Literal["auto", "local", "cache"] = Field(
+        json_schema_extra=RESTART_REQUIRED,
         default="auto",
         description=(
             "Watch scheduler leader provider. 'auto' keeps the storage-derived default "
@@ -454,6 +478,7 @@ class OpenVikingConfig(BaseModel):
     )
 
     reconcile_system_assets_on_startup: bool = Field(
+        json_schema_extra=RESTART_REQUIRED,
         default=True,
         description=(
             "Whether to reconcile packaged system assets for active accounts during startup. "
@@ -585,11 +610,16 @@ class OpenVikingConfig(BaseModel):
         ),
     )
 
-    log: LogConfig = Field(default_factory=LogConfig, description="Logging configuration")
+    log: LogConfig = Field(
+        json_schema_extra=RESTART_REQUIRED,
+        default_factory=LogConfig,
+        description="Logging configuration",
+    )
 
     memory: MemoryConfig = Field(default_factory=MemoryConfig, description="Memory configuration")
 
     expiry: ExpiryConfig = Field(
+        json_schema_extra=RESTART_REQUIRED,
         default_factory=ExpiryConfig,
         description="Distributed expiry scheduling configuration",
     )
@@ -637,6 +667,7 @@ class OpenVikingConfig(BaseModel):
     )
 
     oauth: OAuthConfig = Field(
+        json_schema_extra=RESTART_REQUIRED,
         default_factory=OAuthConfig,
         description="OAuth 2.1 (MCP) configuration",
     )
@@ -655,6 +686,7 @@ class OpenVikingConfig(BaseModel):
     )
 
     runtime_config: RuntimeConfigSettings = Field(
+        json_schema_extra=RESTART_REQUIRED,
         default_factory=RuntimeConfigSettings,
         description=(
             "Boot-level selection of the runtime config source. "

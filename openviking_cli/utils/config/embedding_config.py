@@ -4,6 +4,7 @@ from typing import Any, ClassVar, List, Literal, Optional, Tuple, cast
 
 from pydantic import BaseModel, Field, model_validator
 
+from openviking_cli.utils.config.runtime_field import RESTART_REQUIRED
 from openviking_cli.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -656,6 +657,7 @@ class EmbeddingConfig(BaseModel):
     )
 
     max_concurrent: int = Field(
+        json_schema_extra=RESTART_REQUIRED,
         default=10,
         ge=1,
         description="Maximum concurrent document embedding requests; retrieval queries bypass this limit",

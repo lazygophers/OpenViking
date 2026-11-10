@@ -18,9 +18,10 @@ import os
 from openviking.config.config_file import _path, _read, _revision, _validate, config_schema
 from openviking_cli.utils.config import get_openviking_config, set_openviking_config
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfigSingleton
+from openviking_cli.utils.config.runtime_field import RESTART_REQUIRED_KEY
 
 # JSON Schema extension (Pydantic json_schema_extra) marking a restart-only field.
-RESTART_FLAG = "x-restart-required"
+RESTART_FLAG = RESTART_REQUIRED_KEY
 
 # Process-local: a restart starts from an empty state, which clears pending fields.
 # shortcut: unsynchronized; callers serialize reloads (Studio saves hold the restart lock).

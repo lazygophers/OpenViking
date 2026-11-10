@@ -3,11 +3,14 @@
 
 from pydantic import BaseModel, Field
 
+from openviking_cli.utils.config.runtime_field import RESTART_REQUIRED
+
 
 class RetrievalConfig(BaseModel):
     """Configuration for query planning and context assembly."""
 
     recall_intent_timeout_s: float = Field(
+        json_schema_extra=RESTART_REQUIRED,
         default=5.0,
         gt=0.0,
         description="Timeout in seconds for session intent analysis and context query expansion.",
@@ -18,6 +21,7 @@ class RetrievalConfig(BaseModel):
         description="Timeout in seconds for optional context digest rewriting.",
     )
     enable_intent: bool = Field(
+        json_schema_extra=RESTART_REQUIRED,
         default=True,
         description=(
             "Whether search() loads session context and runs LLM intent analysis / query "
@@ -27,6 +31,7 @@ class RetrievalConfig(BaseModel):
         ),
     )
     apply_rerank_to_context: bool = Field(
+        json_schema_extra=RESTART_REQUIRED,
         default=False,
         description=(
             "Whether search(mode='context') reranks its merged candidates with the configured "

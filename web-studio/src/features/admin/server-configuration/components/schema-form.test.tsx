@@ -690,3 +690,64 @@ describe('SchemaSections enum and boolean shapes', () => {
     })
   })
 })
+
+describe('SchemaSections restart-required badge', () => {
+  afterEach(() => {
+    translations = {}
+    cleanup()
+  })
+
+  // The backend flags fields captured at startup with `x-restart-required`, beside a
+  // $ref (object section), on an anyOf (optional field) or on a plain leaf.
+  const restartSchema = {
+    $defs: {
+      StorageConfig: {
+        type: 'object',
+        properties: { workspace: { type: 'string' } },
+      },
+      ServerConfig: {
+        type: 'object',
+        properties: {
+          port: { type: 'integer', 'x-restart-required': true },
+          cors: {
+            anyOf: [{ type: 'string' }, { type: 'null' }],
+            'x-restart-required': true,
+          },
+          root_api_key: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+        },
+      },
+    },
+    properties: {
+      storage: { $ref: '#/$defs/StorageConfig', 'x-restart-required': true },
+      server: { $ref: '#/$defs/ServerConfig' },
+    },
+  }
+
+  it('labels flagged sections and fields, and only those', () => {
+    translations = { 'models.schemaRestartRequired': '需重启' }
+    render(
+      <SchemaSections
+        schema={restartSchema}
+        content="{}"
+        edits={{}}
+        disabled={false}
+        onChange={vi.fn()}
+      />,
+    )
+    // server lives on the General tab (shown first); port and cors are flagged.
+    const general = screen
+      .getAllByText('需重启')
+      .map(
+        (badge) =>
+          badge.closest('[data-slot="field"], details')?.textContent ?? '',
+      )
+    expect(general).toHaveLength(2)
+    expect(general.some((text) => text.includes('port'))).toBe(true)
+    expect(general.some((text) => text.includes('cors'))).toBe(true)
+    expect(general.some((text) => text.includes('root_api_key'))).toBe(false)
+    // storage (Storage tab) is flagged as a whole section.
+    fireEvent.click(screen.getByText('models.schemaTabStorage'))
+    const summary = screen.getByText('需重启').closest('summary')
+    expect(summary?.textContent).toContain('storage')
+  })
+})

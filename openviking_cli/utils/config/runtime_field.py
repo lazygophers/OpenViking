@@ -42,6 +42,9 @@ from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
 
 RUNTIME_CONFIG_KEY = "x-runtime-config"
+# ``json_schema_extra`` for ov.conf fields captured at startup: a change only applies after a restart.
+RESTART_REQUIRED_KEY = "x-restart-required"
+RESTART_REQUIRED = {RESTART_REQUIRED_KEY: True}
 
 
 def RuntimeField(  # noqa: N802

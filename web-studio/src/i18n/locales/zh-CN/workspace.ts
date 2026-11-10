@@ -1039,6 +1039,7 @@ const workspace = {
         '下方可编辑 ov.conf 的全部分区。显示为 ******** 的字段会保留原已存储的密钥，除非输入新值。',
       secretKeepHint: '留空则保留已存储的值。',
       schemaUnset: '未设置',
+      schemaRestartRequired: '需重启',
       dangerousTitle: '确认危险变更',
       dangerousConfirm: '仍然保存',
       dangerousGeneric: '该变更将在下次重启后对运行中的服务生效。',

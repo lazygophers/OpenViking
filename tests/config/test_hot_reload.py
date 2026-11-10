@@ -118,6 +118,83 @@ async def test_restart_only_change_is_pending_until_reverted(ov_conf, monkeypatc
     assert hot_reload.status()["restart_pending"] == []
 
 
+def _restart_only_paths(schema: dict) -> set[str]:
+    def resolve(node):
+        if "$ref" in node:
+            return node["$ref"], schema["$defs"][node["$ref"].rsplit("/", 1)[-1]]
+        branch = next((b for b in node.get("anyOf", []) if "$ref" in b), None)
+        return resolve(branch) if branch else (None, node)
+
+    def walk(node, prefix, seen=frozenset()):
+        ref, target = resolve(node)
+        if ref in seen:  # recursive definitions
+            return
+        for key, prop in (target.get("properties") or {}).items():
+            path = f"{prefix}{key}"
+            if prop.get(hot_reload.RESTART_FLAG):
+                yield path
+            else:
+                yield from walk(prop, f"{path}.", seen | {ref})
+
+    return set(walk(schema, ""))
+
+
+# Audit result (ticket 03): fields whose consumers capture the value at startup.
+AUDITED_RESTART_ONLY = {
+    "default_account",
+    "default_user",
+    "service_name",
+    "storage",
+    "embedding.max_concurrent",
+    "vlm.max_concurrent",
+    "query_planner.max_concurrent",
+    "rerank",
+    "rules",
+    "retrieval.enable_intent",
+    "retrieval.recall_intent_timeout_s",
+    "retrieval.apply_rerank_to_context",
+    "grep",
+    "glob",
+    "encryption",
+    "git",
+    "queue_workers.external_parse.max_concurrent",
+    "queue_workers.add_resource.max_concurrent",
+    "queue_workers.reindex.max_concurrent",
+    "queue_workers.session_commit.max_concurrent",
+    "queue_workers.external_task.max_concurrent",
+    "compile_api",
+    "gateway",
+    "enable_watch_scheduler",
+    "watch_leader_provider",
+    "reconcile_system_assets_on_startup",
+    "log",
+    "memory.session_auto_commit",
+    "expiry",
+    "oauth",
+    "prompts.templates_dir",
+    "runtime_config",
+}
+
+
+def test_schema_flags_exactly_the_audited_restart_only_fields():
+    flagged = _restart_only_paths(config_schema())
+    assert {p for p in flagged if not p.startswith("server.")} == AUDITED_RESTART_ONLY
+
+
+async def test_audited_restart_only_change_is_pending_and_hot_change_applies(ov_conf, tmp_path):
+    _, raw = ov_conf
+    raw["storage"]["workspace"] = str(tmp_path / "moved")
+    raw["retrieval"] = {"recall_rewrite_timeout_s": 7.5}
+    _save(raw)
+    result = await hot_reload.reload_config_file()
+    # Derived storage paths (agfs.path, vectordb.path) follow the workspace.
+    assert "storage.workspace" in result["restart_pending"]
+    assert all(path.startswith("storage.") for path in result["restart_pending"])
+    assert not any(path.startswith("storage.") for path in result["applied"])
+    assert "retrieval.recall_rewrite_timeout_s" in result["applied"]
+    assert get_openviking_config().retrieval.recall_rewrite_timeout_s == 7.5
+
+
 async def test_invalid_file_leaves_running_config_unchanged_and_exposes_error(ov_conf):
     path, raw = ov_conf
     path.write_text('{"vlm": {"temperature": "hot"}}')

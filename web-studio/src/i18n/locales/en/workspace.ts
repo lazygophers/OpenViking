@@ -1086,6 +1086,7 @@ const workspace = {
         'Every ov.conf section is editable below. A ******** field keeps its stored secret unless you enter a new value.',
       secretKeepHint: 'Leave blank to keep the stored value.',
       schemaUnset: 'Unset',
+      schemaRestartRequired: 'Restart required',
       dangerousTitle: 'Confirm dangerous changes',
       dangerousConfirm: 'Save anyway',
       dangerousGeneric:

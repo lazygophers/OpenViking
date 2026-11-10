@@ -450,13 +450,15 @@ async def test_studio_file_configuration_permissions_revision_and_overrides(
     )
     assert saved.status_code == 200, saved.text
     saved_result = saved.json()["result"]
-    assert "rerank.provider" in saved_result["applied"]
-    assert saved_result["restart_pending"] == [] and saved_result["failed_consumers"] == []
+    # rerank is captured by VikingFS at startup, so it is restart-only.
+    assert "rerank.provider" in saved_result["restart_pending"]
+    assert "rerank.provider" not in saved_result["applied"]
+    assert saved_result["failed_consumers"] == []
     assert get_openviking_config().rerank.provider == "jev"
     reloaded = (
         await lightweight_admin_client.get(url, params=params, headers=root_headers())
     ).json()
-    assert reloaded["result"]["restart_pending"] == []
+    assert "rerank.provider" in reloaded["result"]["restart_pending"]
     assert reloaded["result"]["reload_error"] is None
     assert json.loads(config_path.read_text())["rerank"]["provider"] == "jev"
     assert (

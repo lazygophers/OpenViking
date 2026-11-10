@@ -4,11 +4,14 @@
 
 from pydantic import BaseModel, Field
 
+from openviking_cli.utils.config.runtime_field import RESTART_REQUIRED
+
 
 class QueueWorkerConfig(BaseModel):
     """Runtime limits for one queue worker."""
 
     max_concurrent: int = Field(
+        json_schema_extra=RESTART_REQUIRED,
         default=4,
         gt=0,
         description="Maximum number of jobs processed concurrently",

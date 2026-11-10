@@ -4,11 +4,14 @@ from typing import Any, Dict
 
 from pydantic import BaseModel, Field
 
+from openviking_cli.utils.config.runtime_field import RESTART_REQUIRED
+
 
 class PromptsConfig(BaseModel):
     """Prompt template configuration for OpenViking."""
 
     templates_dir: str = Field(
+        json_schema_extra=RESTART_REQUIRED,
         default="",
         description=(
             "Custom prompt templates directory. If set, PromptManager loads prompt "

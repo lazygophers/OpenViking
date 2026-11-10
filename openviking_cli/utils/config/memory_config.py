@@ -4,6 +4,7 @@ from typing import Any, Dict, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from openviking_cli.utils.config.runtime_field import RESTART_REQUIRED
 from openviking_cli.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -125,6 +126,7 @@ class MemoryConfig(BaseModel):
         ),
     )
     session_auto_commit: SessionAutoCommitConfig = Field(
+        json_schema_extra=RESTART_REQUIRED,
         default_factory=SessionAutoCommitConfig,
         description="Server-wide controls for automatic session commits.",
     )

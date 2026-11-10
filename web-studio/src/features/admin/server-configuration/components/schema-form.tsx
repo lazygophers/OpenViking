@@ -2,6 +2,7 @@ import type { TFunction } from 'i18next'
 import type { ModelConfig } from '#/features/admin/server-configuration/lib/config-file-api'
 import { object } from '#/features/admin/server-configuration/lib/config-file-api'
 import { PLAIN_INPUT_PROPS } from '#/shared/lib/form-input'
+import { Badge } from '#/shared/ui/badge'
 import { Button } from '#/shared/ui/button'
 import { Field, FieldLabel } from '#/shared/ui/field'
 import { Input } from '#/shared/ui/input'
@@ -21,6 +22,8 @@ import { useTranslation } from 'react-i18next'
 export type ConfigSchema = Record<string, any>
 const MASK = '********'
 const MODEL_TAB_KINDS = ['vlm', 'embedding']
+// Backend JSON Schema flag on ov.conf fields that only apply after a server restart.
+const RESTART_REQUIRED = 'x-restart-required'
 
 function resolveNode(schema: ConfigSchema, node: ConfigSchema): ConfigSchema {
   if (typeof node.$ref === 'string' && schema.$defs)
@@ -176,18 +179,36 @@ function KeyName({ name }: { name: string }) {
   )
 }
 
+function RestartBadge({
+  node,
+  className,
+}: {
+  node: ConfigSchema
+  className?: string
+}) {
+  const { t } = useTranslation('settings')
+  return node[RESTART_REQUIRED] === true ? (
+    <Badge variant="outline" className={className}>
+      {t('models.schemaRestartRequired')}
+    </Badge>
+  ) : null
+}
+
 function FieldTitle({
   id,
   name,
   title,
   hidden,
+  restart,
 }: {
   id: string
   name: string
   title?: string
   hidden?: boolean
+  // Schema node whose restart flag adds a badge beside (not inside) the label.
+  restart?: ConfigSchema
 }) {
-  return (
+  const label = (
     <FieldLabel htmlFor={id} className={hidden ? 'sr-only' : undefined}>
       {title ?? name}
       {/* The space keeps the accessible name "<description> <key>". */}
@@ -199,6 +220,14 @@ function FieldTitle({
       ) : null}
     </FieldLabel>
   )
+  return restart?.[RESTART_REQUIRED] === true && !hidden ? (
+    <div className="flex items-center gap-2">
+      {label}
+      <RestartBadge node={restart} />
+    </div>
+  ) : (
+    label
+  )
 }
 
 function SecretValue({
@@ -209,6 +238,7 @@ function SecretValue({
   onChange,
   help,
   labelHidden,
+  restart,
 }: {
   id: string
   name: string
@@ -217,6 +247,7 @@ function SecretValue({
   onChange: (value: unknown) => void
   help?: string
   labelHidden?: boolean
+  restart?: ConfigSchema
 }) {
   const { t } = useTranslation('settings')
   // Typed secrets live in local state; "" stays local so an untouched field keeps
@@ -225,7 +256,13 @@ function SecretValue({
   const { title, rest } = splitHelp(help)
   return (
     <Field className="gap-2">
-      <FieldTitle id={id} name={name} title={title} hidden={labelHidden} />
+      <FieldTitle
+        id={id}
+        name={name}
+        title={title}
+        hidden={labelHidden}
+        restart={restart}
+      />
       <Input
         id={id}
         type="password"
@@ -252,6 +289,7 @@ function JsonValue({
   onChange,
   help,
   labelHidden,
+  restart,
 }: {
   id: string
   name: string
@@ -260,6 +298,7 @@ function JsonValue({
   onChange: (value: unknown) => void
   help?: string
   labelHidden?: boolean
+  restart?: ConfigSchema
 }) {
   const { t } = useTranslation('settings')
   const [text, setText] = React.useState(
@@ -268,7 +307,13 @@ function JsonValue({
   const { title, rest } = splitHelp(help)
   return (
     <Field className="gap-2">
-      <FieldTitle id={id} name={name} title={title} hidden={labelHidden} />
+      <FieldTitle
+        id={id}
+        name={name}
+        title={title}
+        hidden={labelHidden}
+        restart={restart}
+      />
       <Textarea
         id={id}
         rows={4}
@@ -324,6 +369,7 @@ function SchemaField({
         <legend className="flex items-center gap-2 px-1 text-sm font-medium">
           {title ?? <span className="font-mono">{name}</span>}
           {title ? <KeyName name={name} /> : null}
+          <RestartBadge node={prop} />
         </legend>
         <Help text={rest} />
         {visibleProperties(schema, prop).map(([key, child]) => (
@@ -359,6 +405,7 @@ function SchemaField({
         onChange={onChange}
         help={help}
         labelHidden={labelHidden}
+        restart={prop}
       />
     )
   if (Array.isArray(prop.enum)) {
@@ -375,7 +422,13 @@ function SchemaField({
     ]
     return (
       <Field className="gap-2">
-        <FieldTitle id={id} name={name} title={title} hidden={labelHidden} />
+        <FieldTitle
+          id={id}
+          name={name}
+          title={title}
+          hidden={labelHidden}
+          restart={prop}
+        />
         <Select
           items={items}
           disabled={disabled}
@@ -407,7 +460,13 @@ function SchemaField({
             checked={value === true}
             onCheckedChange={(checked) => onChange(checked === true)}
           />
-          <FieldTitle id={id} name={name} title={title} hidden={labelHidden} />
+          <FieldTitle
+            id={id}
+            name={name}
+            title={title}
+            hidden={labelHidden}
+            restart={prop}
+          />
           {/* Optional booleans: an unset value reads as off; clearing restores the default. */}
           {prop.nullable && typeof value === 'boolean' ? (
             <Button
@@ -428,7 +487,13 @@ function SchemaField({
   if (prop.type === 'integer' || prop.type === 'number')
     return (
       <Field className="gap-2">
-        <FieldTitle id={id} name={name} title={title} hidden={labelHidden} />
+        <FieldTitle
+          id={id}
+          name={name}
+          title={title}
+          hidden={labelHidden}
+          restart={prop}
+        />
         <Input
           id={id}
           type="number"
@@ -450,7 +515,13 @@ function SchemaField({
   if (prop.type === 'string')
     return (
       <Field className="gap-2">
-        <FieldTitle id={id} name={name} title={title} hidden={labelHidden} />
+        <FieldTitle
+          id={id}
+          name={name}
+          title={title}
+          hidden={labelHidden}
+          restart={prop}
+        />
         <Input
           id={id}
           type="text"
@@ -472,6 +543,7 @@ function SchemaField({
       onChange={onChange}
       help={help}
       labelHidden={labelHidden}
+      restart={prop}
     />
   )
 }
@@ -537,6 +609,7 @@ function SchemaSection({
             <KeyName name={name} />
           </span>
         ) : null}
+        <RestartBadge node={prop} className="ml-2" />
       </summary>
       <div className="mt-4 grid gap-4">
         {/* Scalar sections show the remainder on their single field instead. */}

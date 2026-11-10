@@ -9,7 +9,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Literal, Optional, Unio
 
 from pydantic import BaseModel, Field, PrivateAttr, ValidationInfo, model_validator
 
-from openviking_cli.utils.config.runtime_field import RuntimeField
+from openviking_cli.utils.config.runtime_field import RESTART_REQUIRED, RuntimeField
 
 
 def _load_codex_auth_module():
@@ -207,7 +207,9 @@ class VLMConfig(BaseModel):
     thinking: bool = Field(default=False, description="Enable thinking mode for VolcEngine models")
 
     max_concurrent: int = Field(
-        default=32, description="Maximum number of concurrent LLM calls for semantic processing"
+        json_schema_extra=RESTART_REQUIRED,
+        default=32,
+        description="Maximum number of concurrent LLM calls for semantic processing",
     )
 
     media: VLMMediaConfig = Field(
