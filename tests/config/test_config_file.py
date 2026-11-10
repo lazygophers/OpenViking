@@ -75,6 +75,27 @@ def test_stale_revision_readonly_invalid_and_non_model_writes_leave_file_unchang
     assert path.read_bytes() == original
 
 
+def test_scalar_settings_apply_whole_and_unknown_keys_still_rejected(config_file):
+    content = read_config_file()["content"]
+    draft = preview_config_file(
+        content,
+        {
+            "allow_private_networks": True,
+            "auto_generate_l0": False,
+            "watch_leader_provider": "local",
+        },
+    )
+    data = json.loads(draft["content"])
+    assert data["allow_private_networks"] is True
+    assert data["auto_generate_l0"] is False
+    assert data["watch_leader_provider"] == "local"
+    # Dict sections still merge key-by-key instead of replacing the section.
+    assert data["vlm"]["temperature"] == 0.4
+    assert data["vlm"]["model"] == "gpt-4o"
+    with pytest.raises(ValueError, match="Unknown configuration section"):
+        preview_config_file(content, {"allow_private_networks": True, "bogus": True})
+
+
 def test_embedding_binding_rotation_preserves_implicit_input_and_identity(config_file):
     path, raw = config_file
     result = read_config_file()

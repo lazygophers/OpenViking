@@ -506,7 +506,9 @@ def _apply_model_changes(raw: dict, settings: dict) -> None:
         raise ValueError("Unknown configuration section")
     for kind, value in settings.items():
         if not isinstance(value, dict):
-            raise ValueError("Configuration section must be an object")
+            # Top-level scalars (Studio form booleans/strings) replace the whole value.
+            raw[kind] = value
+            continue
         raw[kind] = (
             _merge_model(raw.get(kind) or {}, value, kind)
             if kind in FORM_MODEL_KINDS
