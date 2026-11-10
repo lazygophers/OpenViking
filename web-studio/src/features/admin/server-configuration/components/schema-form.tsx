@@ -2,11 +2,13 @@ import type { TFunction } from 'i18next'
 import type { ModelConfig } from '#/features/admin/server-configuration/lib/config-file-api'
 import { object } from '#/features/admin/server-configuration/lib/config-file-api'
 import { PLAIN_INPUT_PROPS } from '#/shared/lib/form-input'
+import { Button } from '#/shared/ui/button'
 import { Field, FieldLabel } from '#/shared/ui/field'
 import { Input } from '#/shared/ui/input'
 import {
   Select,
   SelectContent,
+  SelectItem,
   SelectTrigger,
   SelectValue,
 } from '#/shared/ui/select'
@@ -30,10 +32,37 @@ function resolveNode(schema: ConfigSchema, node: ConfigSchema): ConfigSchema {
         schema.$defs[String(node.$ref.split('/').pop())] ?? {},
       ),
     }
-  const union = Array.isArray(node.anyOf)
-    ? node.anyOf.find((part: ConfigSchema) => part.type !== 'null')
-    : undefined
-  return union ? { ...node, ...resolveNode(schema, union) } : node
+  if (Array.isArray(node.allOf) && node.allOf.length === 1)
+    return { ...node, ...resolveNode(schema, node.allOf[0]) }
+  if (Array.isArray(node.anyOf)) {
+    const parts = node.anyOf
+      .filter((part: ConfigSchema) => part.type !== 'null')
+      .map((part: ConfigSchema) => resolveNode(schema, part))
+    if (!parts.length) return node
+    // A union of Literal branches is one enum; other unions keep their first branch.
+    const merged =
+      parts.length > 1 &&
+      parts.every((part: ConfigSchema) => Array.isArray(part.enum))
+        ? { enum: parts.flatMap((part: ConfigSchema) => part.enum) }
+        : parts[0]
+    return parts.length < node.anyOf.length
+      ? { ...node, ...merged, nullable: true }
+      : { ...node, ...merged }
+  }
+  // Literal emits `const`; `Optional` may emit a type array such as ["boolean", "null"].
+  let leaf = node
+  if ('const' in leaf && !Array.isArray(leaf.enum))
+    leaf = { ...leaf, enum: [leaf.const] }
+  if (Array.isArray(leaf.type)) {
+    const types = leaf.type.filter((type: unknown) => type !== 'null')
+    if (types.length === 1)
+      leaf = {
+        ...leaf,
+        type: types[0],
+        nullable: types.length < leaf.type.length,
+      }
+  }
+  return leaf
 }
 
 // $ref names a node resolves through ($ref / anyOf chains). A name repeating within
@@ -45,7 +74,9 @@ function refChain(schema: ConfigSchema, node: ConfigSchema): string[] {
   }
   const union = Array.isArray(node.anyOf)
     ? node.anyOf.find((part: ConfigSchema) => part.type !== 'null')
-    : undefined
+    : Array.isArray(node.allOf) && node.allOf.length === 1
+      ? node.allOf[0]
+      : undefined
   return union ? refChain(schema, union) : []
 }
 
@@ -313,7 +344,12 @@ function SchemaField({
       </fieldset>
     )
   }
-  if (prop.format === 'password')
+  // The backend marks fields by key name (e.g. `forward_api_key`); only strings hold secrets.
+  if (
+    prop.format === 'password' &&
+    prop.type !== 'boolean' &&
+    !Array.isArray(prop.enum)
+  )
     return (
       <SecretValue
         id={id}
@@ -325,31 +361,42 @@ function SchemaField({
         labelHidden={labelHidden}
       />
     )
-  if (Array.isArray(prop.enum))
+  if (Array.isArray(prop.enum)) {
+    // Items keep the schema's own values so integer Literals save as numbers; the
+    // null item lets Optional enums clear back to the default.
+    const items: Array<{ value: unknown; label: string }> = [
+      ...(prop.nullable
+        ? [{ value: null, label: t('models.schemaUnset') }]
+        : []),
+      ...prop.enum.map((item: unknown) => ({
+        value: item,
+        label: String(item),
+      })),
+    ]
     return (
       <Field className="gap-2">
         <FieldTitle id={id} name={name} title={title} hidden={labelHidden} />
         <Select
-          items={prop.enum.map((item: unknown) => ({
-            value: String(item),
-            label: String(item),
-          }))}
+          items={items}
           disabled={disabled}
-          value={
-            typeof value === 'string' || typeof value === 'number'
-              ? String(value)
-              : null
-          }
+          value={prop.enum.includes(value) ? value : null}
           onValueChange={(next) => onChange(next)}
         >
           <SelectTrigger id={id} className="w-72">
             <SelectValue placeholder={t('models.schemaUnset')} />
           </SelectTrigger>
-          <SelectContent />
+          <SelectContent>
+            {items.map((item) => (
+              <SelectItem key={item.label} value={item.value}>
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
         </Select>
         <Help text={rest} />
       </Field>
     )
+  }
   if (prop.type === 'boolean')
     return (
       <Field className="gap-2">
@@ -361,6 +408,19 @@ function SchemaField({
             onCheckedChange={(checked) => onChange(checked === true)}
           />
           <FieldTitle id={id} name={name} title={title} hidden={labelHidden} />
+          {/* Optional booleans: an unset value reads as off; clearing restores the default. */}
+          {prop.nullable && typeof value === 'boolean' ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              disabled={disabled}
+              aria-label={`${t('models.schemaUnset')} ${name}`}
+              onClick={() => onChange(null)}
+            >
+              {t('models.schemaUnset')}
+            </Button>
+          ) : null}
         </div>
         <Help text={rest} />
       </Field>

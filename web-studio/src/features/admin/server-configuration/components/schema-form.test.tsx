@@ -594,3 +594,99 @@ describe('SchemaSections labels', () => {
     ).toBeTruthy()
   })
 })
+
+// Pydantic emits enums and booleans in several shapes; each must reach a select or a
+// switch instead of a text input or the JSON editor.
+describe('SchemaSections enum and boolean shapes', () => {
+  afterEach(() => {
+    translations = {}
+    cleanup()
+  })
+
+  const shapes = {
+    $defs: { Mode: { enum: ['fast', 'slow'], type: 'string' } },
+    properties: {
+      server: {
+        type: 'object',
+        properties: {
+          optional_enum: {
+            anyOf: [{ enum: ['x', 'y'], type: 'string' }, { type: 'null' }],
+          },
+          ref_enum: { $ref: '#/$defs/Mode' },
+          all_of_enum: { allOf: [{ $ref: '#/$defs/Mode' }] },
+          literal: { const: 60, type: 'integer' },
+          literal_union: {
+            anyOf: [
+              { const: 'a', type: 'string' },
+              { const: 'b', type: 'string' },
+            ],
+          },
+          array_bool: { type: ['boolean', 'null'] },
+          optional_bool: { anyOf: [{ type: 'boolean' }, { type: 'null' }] },
+          // Secret marking goes by key name; a boolean still renders as a switch.
+          forward_api_key: {
+            anyOf: [{ type: 'boolean' }, { type: 'null' }],
+            format: 'password',
+          },
+        },
+      },
+    },
+  }
+
+  const renderShapes = (onChange = vi.fn(), content = '{}') => {
+    const view = render(
+      <SchemaSections
+        schema={shapes}
+        content={content}
+        edits={{}}
+        disabled={false}
+        onChange={onChange}
+      />,
+    )
+    fireEvent.click(screen.getByText('server'))
+    return view
+  }
+
+  it('renders enums as selects and booleans as switches', () => {
+    const { container } = renderShapes()
+    expect(
+      container.querySelectorAll(
+        'input:not([type=hidden]):not([aria-hidden=true])',
+      ).length,
+    ).toBe(0)
+    expect(container.querySelectorAll('textarea').length).toBe(0)
+    expect(screen.getAllByRole('combobox').length).toBe(5)
+    expect(screen.getAllByRole('switch').length).toBe(3)
+  })
+
+  it('emits the original enum value type and clears optional enums to null', async () => {
+    const onChange = vi.fn()
+    renderShapes(onChange)
+    fireEvent.click(screen.getByLabelText('literal'))
+    fireEvent.click(await screen.findByRole('option', { name: '60' }))
+    expect(onChange).toHaveBeenLastCalledWith('server', { literal: 60 })
+    fireEvent.click(screen.getByLabelText('optional_enum'))
+    fireEvent.click(
+      await screen.findByRole('option', { name: 'models.schemaUnset' }),
+    )
+    expect(onChange).toHaveBeenLastCalledWith('server', {
+      optional_enum: null,
+    })
+  })
+
+  it('emits booleans and clears optional booleans to null', () => {
+    const onChange = vi.fn()
+    renderShapes(onChange, '{"server": {"optional_bool": true}}')
+    fireEvent.click(screen.getByRole('switch', { name: 'array_bool' }))
+    expect(onChange).toHaveBeenLastCalledWith('server', {
+      optional_bool: true,
+      array_bool: true,
+    })
+    fireEvent.click(
+      screen.getByRole('button', { name: 'models.schemaUnset optional_bool' }),
+    )
+    expect(onChange).toHaveBeenLastCalledWith('server', {
+      optional_bool: null,
+    })
+  })
+})
