@@ -1053,7 +1053,8 @@ export function ServerConfigurationEditor() {
                   {t('models.schemaHint')}
                 </p>
                 <SchemaSections
-                  schema={document?.schema}
+                  // Dry-run previews return no schema; it only comes with the loaded file.
+                  schema={query.data?.schema}
                   content={document?.content ?? '{}'}
                   edits={schemaEdits}
                   disabled={pending || query.data?.writable === false}

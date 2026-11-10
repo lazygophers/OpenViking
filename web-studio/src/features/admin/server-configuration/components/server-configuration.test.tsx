@@ -266,6 +266,24 @@ async function menuAction(
 function section(name: string) {
   return within(screen.getByRole('region', { name: `models.${name}` }))
 }
+it('keeps schema sections after switching from the file editor back to the form', async () => {
+  mount()
+  await screen.findByText('model-a')
+  const sections = () => screen.getByLabelText('models.schemaSections')
+  expect(within(sections()).getByText('server')).toBeTruthy()
+  for (let round = 0; round < 3; round++) {
+    fireEvent.click(screen.getByRole('tab', { name: 'models.fileMode' }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('tab', { name: 'models.formMode' }))
+    })
+    // The dry-run preview response carries no schema; the form must keep it.
+    await waitFor(() => expect(state.preview).toHaveBeenCalledTimes(round + 1))
+    expect(within(sections()).getByText('server')).toBeTruthy()
+    expect(
+      within(sections()).getByRole('tablist', { name: 'models.schemaTabs' }),
+    ).toBeTruthy()
+  }
+})
 it('includes localized contract labels in model settings', () => {
   expect(zh.settings.models.fields.dimension).toBe('向量维度')
   expect(en.settings.models.fields.dimension).toBe('Dimensions')
