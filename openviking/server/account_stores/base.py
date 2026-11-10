@@ -19,6 +19,11 @@ from openviking.server.account_stores.models import (
 class AccountStore(ABC):
     """Nominal contract implemented by every complete account store provider."""
 
+    @property
+    def read_only(self) -> bool:
+        """Whether management writes must be rejected before acquiring locks."""
+        return False
+
     @abstractmethod
     async def load(self) -> None: ...
 
@@ -34,6 +39,8 @@ class AccountStore(ABC):
         self,
         account_id: str,
         admin_user_id: str,
+        *,
+        lease_ref: object | None = None,
     ) -> None: ...
 
     @abstractmethod
@@ -42,6 +49,8 @@ class AccountStore(ABC):
         account_id: str,
         admin_user_id: str,
         api_key: str,
+        *,
+        lease_ref: object | None = None,
     ) -> None: ...
 
     @abstractmethod

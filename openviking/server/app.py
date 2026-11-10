@@ -30,6 +30,36 @@ from openviking.server.identity import Role
 from openviking.server.models import ERROR_CODE_TO_HTTP_STATUS, ErrorInfo, Response
 from openviking.server.profile_middleware import ProfileMiddleware
 from openviking.server.request_id import REQUEST_ID_HEADER, RequestIdMiddleware
+from openviking.server.routers import (
+    acl_router,
+    admin_router,
+    agent_evolution_router,
+    bot_router,
+    bot_studio_router,
+    compile_router,
+    console_router,
+    content_router,
+    debug_router,
+    filesystem_router,
+    mcps_router,
+    metrics_router,
+    observer_router,
+    openviking_assets_router,
+    pack_router,
+    privacy_configs_router,
+    resources_router,
+    rules_router,
+    search_router,
+    sessions_router,
+    skills_router,
+    snapshot_router,
+    stats_router,
+    system_router,
+    tasks_router,
+    user_settings_router,
+    watches_router,
+    webdav_router,
+)
 from openviking.server.timing_middleware import RequestTimingMiddleware
 from openviking.service.core import OpenVikingService
 from openviking.service.task_tracker import get_task_tracker
@@ -372,6 +402,9 @@ def create_app(
         if config.observability.metrics.enabled:
             logger.info("Prometheus metrics enabled at /metrics")
         await init_usage_audit_from_server_config(config, app=app, service=service)
+        from openviking.observability.reporting import start_reporting
+
+        app.state.event_reporter = await start_reporting(config.observability.reporting)
 
         # Initialize OAuth 2.1 store + provider when enabled in OpenViking config.
         # The store + provider instances were already constructed at app
@@ -466,6 +499,9 @@ def create_app(
                 logger.warning("Auth plugin shutdown failed: %s", e)
         if usage_reporter is not usage_reporter_unset and usage_reporter is not None:
             await usage_reporter.close()
+        from openviking.observability.reporting import stop_reporting
+
+        await stop_reporting()
 
     app = FastAPI(
         title="OpenViking API",
@@ -682,6 +718,7 @@ def create_app(
     app.include_router(resources_router)
     app.include_router(rules_router)
     app.include_router(filesystem_router)
+    app.include_router(mcps_router)
     app.include_router(content_router)
     app.include_router(console_router)
     app.include_router(search_router)

@@ -11,7 +11,7 @@ from collections.abc import Coroutine
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from functools import partial
-from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Literal, Optional
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Literal, Optional, Sequence
 
 from openviking.core.context import ContextLevel
 from openviking.core.namespace import (
@@ -86,6 +86,9 @@ from openviking_cli.utils import VikingURI, get_logger
 from openviking_cli.utils.config import get_openviking_config
 
 logger = get_logger(__name__)
+
+_DIRECTORY_INDEX_VISIBILITY_TIMEOUT_SECONDS = 60.0
+_DIRECTORY_INDEX_VISIBILITY_POLL_SECONDS = 3.0
 
 # Compile waits for directory search visibility without rerunning generation.
 _COMPILE_DIRECTORY_TAG_TIMEOUT_SECONDS = 60.0
@@ -246,7 +249,11 @@ class FSService:
         tags_by_uri: Dict[str, List[str]] = {}
         if self._vikingdb:
             uris = list(
-                dict.fromkeys(str(entry.get("uri") or "") for entry in entries if entry.get("uri"))
+                dict.fromkeys(
+                    str(entry["uri"])
+                    for entry in entries
+                    if entry.get("uri") and entry.get("access") != "container"
+                )
             )
             if uris:
                 records = await VikingDBManagerProxy(self._vikingdb, ctx).filter(
@@ -260,6 +267,8 @@ class FSService:
                 for record in records:
                     records_by_uri.setdefault(str(record.get("uri") or ""), []).append(record)
                 for entry in entries:
+                    if entry.get("access") == "container":
+                        continue
                     uri = str(entry.get("uri") or "")
                     levels = {0, 1} if entry.get("isDir", False) else {2}
                     found: List[str] = []
@@ -275,6 +284,17 @@ class FSService:
                     tags_by_uri[uri] = found
         result_entries: List[Dict[str, Any]] = []
         for entry in entries:
+            if entry.get("access") == "container":
+                # Navigation does not grant access to indexed tags or tag matching.
+                if not normalized_tags:
+                    result_entries.append(
+                        {
+                            key: value
+                            for key, value in entry.items()
+                            if key not in {"tags", "search_tags"}
+                        }
+                    )
+                continue
             entry_tags = tags_by_uri.get(str(entry.get("uri") or ""), [])
             if normalized_tags and not set(normalized_tags).issubset(entry_tags):
                 continue
@@ -505,7 +525,7 @@ class FSService:
                     f"directory descriptions are not supported for namespace: {directory_uri}"
                 )
             async with self._hold_watch_scope(
-                [await self._existing_tree_lock_request(directory_uri, ctx)], [directory_uri], ctx
+                [self._tree_lock_request(directory_uri, ctx)], [directory_uri], ctx
             ) as lease:
                 await viking_fs.mkdir(uri, ctx=ctx, lease_ref=lease)
                 return
@@ -519,7 +539,7 @@ class FSService:
             if managed:
                 await viking_fs._ensure_access(directory_uri, ctx, action=AclAction.WRITE)
             async with self._hold_watch_scope(
-                [await self._existing_tree_lock_request(directory_uri, ctx)], [directory_uri], ctx
+                [self._tree_lock_request(directory_uri, ctx)], [directory_uri], ctx
             ) as lease:
                 acl_update = (
                     await viking_fs.prepare_acl_update(directory_uri, acl, ctx)
@@ -573,19 +593,10 @@ class FSService:
         else:
             await create()
 
-    async def _existing_tree_lock_request(self, uri: str, ctx: RequestContext) -> Dict[str, str]:
-        """Tree-lock the deepest existing ancestor-or-self of *uri*.
-
-        Locking a missing path materializes it on some PathLock backends.
-        """
+    def _tree_lock_request(self, uri: str, ctx: RequestContext) -> Dict[str, str]:
+        """Lock the target subtree, including when the target does not exist."""
         viking_fs = self._ensure_initialized()
-        existing = uri
-        while not await viking_fs.exists(existing, ctx=ctx):
-            parent = VikingURI(existing).parent
-            if parent is None:
-                break
-            existing = parent.uri
-        return {"path": viking_fs._uri_to_path(existing, ctx=ctx), "kind": "tree"}
+        return {"path": viking_fs._uri_to_path(uri, ctx=ctx), "kind": "tree"}
 
     @staticmethod
     def _normalize_directory_description(description: Optional[str]) -> Optional[str]:
@@ -648,12 +659,19 @@ class FSService:
         context_type = context_type_for_uri(uri)
         refresh_parent_uri = self._semantic_refresh_parent_uri(uri, context_type)
         memory_overview_uri = self._memory_overview_parent_uri(uri, context_type)
-        async with self._hold_watch_scope(
-            [await self._existing_tree_lock_request(uri, ctx)], [uri], ctx
-        ) as watch_lease:
-            result = await viking_fs.rm(
-                uri, recursive=recursive, ctx=delete_ctx, lease_ref=watch_lease
-            )
+        parent_uri = VikingURI(uri).parent
+        if parent_uri is not None and await viking_fs.exists(parent_uri.uri, ctx=ctx):
+            async with self._hold_watch_scope(
+                [self._tree_lock_request(uri, ctx)], [uri], ctx
+            ) as watch_lease:
+                result = await viking_fs.rm(
+                    uri, recursive=recursive, ctx=delete_ctx, lease_ref=watch_lease
+                )
+                await self._sync_watch_after_rm(
+                    uri, account_id=ctx.account_id, context_type=context_type
+                )
+        else:
+            result = await viking_fs.rm(uri, recursive=recursive, ctx=delete_ctx)
             await self._sync_watch_after_rm(
                 uri, account_id=ctx.account_id, context_type=context_type
             )
@@ -1247,13 +1265,11 @@ class FSService:
             raise InvalidArgumentError(
                 f"{operation} destination for a file must include the target file name: {to_uri}"
             )
-        # Locking a missing path materializes it on some PathLock backends, so the
-        # native pre-lock checks run first and only existing paths are locked.
+        # Validate before acquiring the same source and target scopes as the
+        # native transfer, without extending a missing target to its parent.
         await viking_fs._ensure_transfer_parent_directory(target_path, to_uri, operation=operation)
         await viking_fs._ensure_transfer_target_type(target_path, to_uri, is_dir=is_dir)
         if is_dir:
-            if not await viking_fs.exists(to_uri, ctx=ctx):
-                target_path = viking_fs._transfer_parent_path(target_path)
             roots = sorted({source_path, target_path}, key=lambda path: (len(path), path))
             requests = [
                 {"path": path, "kind": "tree"}
@@ -1475,6 +1491,43 @@ class FSService:
         viking_fs = self._ensure_initialized()
         await viking_fs._ensure_access(uri, ctx, action=AclAction.WRITE)
 
+    async def ensure_remove_access(self, uri: str, ctx: RequestContext) -> None:
+        """Validate the namespace and ACL checks used when removing a file."""
+        viking_fs = self._ensure_initialized()
+        await viking_fs._ensure_access(uri, ctx, action=AclAction.MANAGE)
+
+    async def can_read_many(
+        self,
+        uris: Sequence[str],
+        ctx: RequestContext,
+    ) -> Dict[str, bool]:
+        """Return caller-specific read visibility for each URI."""
+        viking_fs = self._ensure_initialized()
+        return await viking_fs._can_access_many(uris, ctx, action=AclAction.READ)
+
+    async def get_tags_many(
+        self,
+        uris: Sequence[str],
+        ctx: RequestContext,
+        *,
+        check_access: bool = True,
+    ) -> Dict[str, List[str]]:
+        """Return vector-backed retrieval tags for each URI."""
+        unique_uris = list(dict.fromkeys(uris))
+        if not unique_uris:
+            return {}
+        if check_access:
+            access = await self.can_read_many(unique_uris, ctx)
+            unique_uris = [uri for uri in unique_uris if access.get(uri, False)]
+        entries = [{"uri": uri, "isDir": False} for uri in unique_uris]
+        tagged_entries = await self._attach_and_filter_tags(
+            entries,
+            ctx,
+            tags=None,
+            include_tags=True,
+        )
+        return {str(entry["uri"]): list(entry.get("tags") or []) for entry in tagged_entries}
+
     async def _read_content(
         self, uri: str, ctx: RequestContext, *, max_bytes: int | None = None
     ) -> tuple[str, str]:
@@ -1500,8 +1553,10 @@ class FSService:
 
     async def read(self, uri: str, ctx: RequestContext, offset: int = 0, limit: int = -1) -> str:
         """Read file content, restoring Privacy references for Skills and Sessions."""
+        uri = await self._resolve_uri(uri, ctx)
+        ctx = self._ensure_initialized().authorize_read(ctx, [uri])
         resolved_uri, content = await self._read_content(uri, ctx)
-        if self._privacy_config_service is not None:
+        if self._privacy_config_service is not None and ctx.data_access is None:
             skill_name = get_skill_name_from_uri(resolved_uri)
             session_id = get_session_id_from_uri(resolved_uri, canonical_session_root(ctx))
             if skill_name is not None:
@@ -1539,6 +1594,7 @@ class FSService:
         # Resolve id to URI before classify_uri / visible_content which expect
         # a real viking:// URI.
         resolved_uri = await self._resolve_uri(uri, ctx)
+        ctx = self._ensure_initialized().authorize_read(ctx, [resolved_uri])
         max_bytes = (
             self._privacy_sanitizer.max_content_bytes
             if self._privacy_sanitizer is not None
@@ -1564,7 +1620,7 @@ class FSService:
         """Hide memory metadata and sanitize private values in already-read text."""
         if classify_uri(uri).is_memory:
             content = visible_content(content, uri=uri)
-        if self._privacy_sanitizer is not None:
+        if self._privacy_sanitizer is not None and ctx.data_access is None:
             content = (
                 await self._privacy_sanitizer.sanitize(
                     content,
@@ -1852,6 +1908,28 @@ class FSService:
             )
         return records
 
+    async def _wait_for_directory_index(
+        self, uri: str, ctx: RequestContext, expected_levels: set[int]
+    ) -> set[int]:
+        """Return visible levels once expected_levels are searchable; raise on timeout or read error."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + _DIRECTORY_INDEX_VISIBILITY_TIMEOUT_SECONDS
+        while True:
+            indexed = {record["level"] for record in await self._directory_index_records(uri, ctx)}
+            if expected_levels <= indexed:
+                return indexed
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                raise OpenVikingError(
+                    f"Directory index is not readable: {uri}",
+                    code="PROCESSING_ERROR",
+                    details={
+                        "expected_levels": sorted(expected_levels),
+                        "actual_levels": sorted(indexed),
+                    },
+                )
+            await asyncio.sleep(min(_DIRECTORY_INDEX_VISIBILITY_POLL_SECONDS, remaining))
+
     async def ensure_directory_index(
         self,
         uri: str,
@@ -2001,14 +2079,7 @@ class FSService:
                             raise OpenVikingError(
                                 f"Directory index processing failed: {uri}", code="PROCESSING_ERROR"
                             )
-                        indexed = {
-                            record["level"]
-                            for record in await self._directory_index_records(uri, ctx)
-                        }
-                        if required - indexed:
-                            raise OpenVikingError(
-                                f"Directory index is not readable: {uri}", code="PROCESSING_ERROR"
-                            )
+                        indexed = await self._wait_for_directory_index(uri, ctx, required)
                     result = {
                         "uri": uri,
                         "created_abstract": created_abstract,

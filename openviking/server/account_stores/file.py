@@ -41,6 +41,7 @@ from openviking_cli.exceptions import (
     FailedPreconditionError,
     InvalidArgumentError,
     NotFoundError,
+    PermissionDeniedError,
     UnauthenticatedError,
 )
 from openviking_cli.session.user_id import (
@@ -111,6 +112,9 @@ class FileStore(AccountStore):
             )
         configured_watch_enabled = params.pop("watch_enabled", watch_enabled)
         configured_watch_interval = params.pop("watch_interval_seconds", watch_interval_seconds)
+        configured_read_only = params.pop("read_only", False)
+        if not isinstance(configured_read_only, bool):
+            raise InvalidArgumentError("read_only must be a boolean")
         if not isinstance(configured_watch_enabled, bool):
             raise InvalidArgumentError("watch_enabled must be a boolean")
         if not isinstance(configured_watch_interval, (int, float)):
@@ -123,6 +127,7 @@ class FileStore(AccountStore):
         self._viking_fs = viking_fs
         self._async_agfs = AsyncAGFSClient(viking_fs.agfs)
         self._api_key_hashing_enabled = api_key_hashing_enabled
+        self._read_only = configured_read_only
         self._watch_enabled = configured_watch_enabled
         self._watch_interval_seconds = (
             float(configured_watch_interval) if configured_watch_interval > 0 else 30.0
@@ -138,6 +143,10 @@ class FileStore(AccountStore):
         # File locks remain responsible for inter-instance coordination.
         self._mutation_lock = AsyncSemaphore(1)
         self._deletion_lock = AsyncSemaphore(1)
+
+    @property
+    def read_only(self) -> bool:
+        return self._read_only
 
     def _discard_account_state(self, account_id: str) -> None:
         """Remove an account and its key index entries from in-memory state."""
@@ -156,7 +165,15 @@ class FileStore(AccountStore):
             logger.exception("Failed to persist rollback for account %s", account_id)
 
     async def load(self) -> None:
-        """Load keys into memory (writable startup path; migrates plaintext; see reload())."""
+        """Load persisted identities; only writers bootstrap and migrate the store."""
+        if self._read_only:
+            await self._reload()
+            if not self._accounts:
+                raise FailedPreconditionError(
+                    "Read-only account store requires an initialized registry."
+                )
+            self._start_watcher()
+            return
         async with self._mutation_lock:
             accounts_data = await self._read_json(ACCOUNTS_PATH)
             if accounts_data is None:
@@ -177,6 +194,10 @@ class FileStore(AccountStore):
                 sum(len(info.users) for info in self._accounts.values()),
             )
         self._start_watcher()
+
+    def _require_writable(self) -> None:
+        if self._read_only:
+            raise PermissionDeniedError("File account store is read-only.")
 
     def _start_watcher(self) -> None:
         if not self._watch_enabled or self._watch_task is not None:
@@ -201,6 +222,10 @@ class FileStore(AccountStore):
     async def _watch_store(self) -> None:
         try:
             last_signature = await self._compute_store_signature()
+            # Changes between load() and this task's first scheduling must not
+            # become the baseline for an older in-memory snapshot.
+            if self._read_only:
+                await self._reload()
         except Exception:
             logger.warning(
                 "Initial account store signature failed; watcher will retry", exc_info=True
@@ -380,6 +405,8 @@ class FileStore(AccountStore):
         account_id: str,
         admin_user_id: str,
         api_key: str | None = None,
+        *,
+        lease_ref: object | None = None,
     ) -> None:
         """Create an account and its first admin, optionally with a credential."""
         if error := validate_account_id(account_id):
@@ -417,8 +444,9 @@ class FileStore(AccountStore):
                 account_id,
                 {admin_user_id: user_info},
                 replace_existing=account_was_created,
+                lease_ref=lease_ref,
             )
-            await self._write_groups_json(account_id, {})
+            await self._write_groups_json(account_id, {}, lease_ref=lease_ref)
         except Exception:
             await self._rollback_create_account(account_id, account_was_created=account_was_created)
             raise
@@ -543,6 +571,7 @@ class FileStore(AccountStore):
 
     async def ensure_trusted_identities(self, identities: Dict[str, set[str]]) -> dict[str, int]:
         """Merge trusted identities into the registry without creating API keys."""
+        self._require_writable()
         async with self._mutation_lock:
             return await self._ensure_trusted_identities_unlocked(identities)
 
@@ -1197,6 +1226,7 @@ class FileStore(AccountStore):
 
     async def _write_json(self, path: str, data: dict, lease_ref: object | None = None) -> None:
         """Write a JSON file to AGFS with encryption support."""
+        self._require_writable()
         content = json.dumps(data, ensure_ascii=False, indent=2)
         if isinstance(content, str):
             content = content.encode("utf-8")
@@ -1294,17 +1324,20 @@ class FileStore(AccountStore):
         reject_existing_user_ids: set[str] | None = None,
         replace_existing: bool = False,
         expected_api_keys: dict[str, str] | None = None,
+        lease_ref: object | None = None,
     ) -> None:
         """Merge targeted user mutations, or initialize a newly created account."""
         path = USERS_PATH_TEMPLATE.format(account_id=account_id)
-        try:
-            lease = await self._async_agfs.pathlock_acquire_exact(path, timeout_secs=10.0)
-        except LockAcquisitionError as exc:
-            raise ResourceBusyError(
-                "Another user operation is in progress for this account. Please retry.",
-                uri=path,
-                conflict_type="user_registry_busy",
-            ) from exc
+        lease = lease_ref
+        if lease is None:
+            try:
+                lease = await self._async_agfs.pathlock_acquire_exact(path, timeout_secs=10.0)
+            except LockAcquisitionError as exc:
+                raise ResourceBusyError(
+                    "Another user operation is in progress for this account. Please retry.",
+                    uri=path,
+                    conflict_type="user_registry_busy",
+                ) from exc
         try:
             if replace_existing:
                 users = copy.deepcopy(updated_users or {})
@@ -1341,11 +1374,18 @@ class FileStore(AccountStore):
                 account.users = users
                 self._account_key_indexes[account_id] = key_index
         finally:
-            await self._async_agfs.pathlock_release(lease)
+            if lease_ref is None:
+                await self._async_agfs.pathlock_release(lease)
 
-    async def _write_groups_json(self, account_id: str, groups: dict) -> None:
+    async def _write_groups_json(
+        self,
+        account_id: str,
+        groups: dict,
+        *,
+        lease_ref: object | None = None,
+    ) -> None:
         path = GROUPS_PATH_TEMPLATE.format(account_id=account_id)
-        await self._write_json(path, {"groups": groups})
+        await self._write_json(path, {"groups": groups}, lease_ref=lease_ref)
 
     def _watcher_running(self) -> bool:
         return self._watch_task is not None and not self._watch_task.done()
@@ -1423,25 +1463,33 @@ class FileStore(AccountStore):
         account_id: str,
         admin_user_id: str,
         api_key: str,
+        *,
+        lease_ref: object | None = None,
     ) -> None:
+        self._require_writable()
         async with self._mutation_lock:
             await self._refresh_accounts_for_management_read_unlocked()
             await self._create_account_identity(
                 account_id,
                 admin_user_id,
                 api_key,
+                lease_ref=lease_ref,
             )
 
     async def create_account(
         self,
         account_id: str,
         admin_user_id: str,
+        *,
+        lease_ref: object | None = None,
     ) -> None:
+        self._require_writable()
         async with self._mutation_lock:
             await self._refresh_accounts_for_management_read_unlocked()
-            await self._create_account_identity(account_id, admin_user_id)
+            await self._create_account_identity(account_id, admin_user_id, lease_ref=lease_ref)
 
     async def create_user(self, account_id: str, user_id: str, role: str) -> None:
+        self._require_writable()
         async with self._mutation_lock:
             await self._create_user_identity(account_id, user_id, role)
 
@@ -1452,6 +1500,7 @@ class FileStore(AccountStore):
         role: str,
         api_key: str,
     ) -> None:
+        self._require_writable()
         async with self._mutation_lock:
             await self._create_user_identity(
                 account_id,
@@ -1461,6 +1510,7 @@ class FileStore(AccountStore):
             )
 
     async def delete_account(self, account_id: str) -> None:
+        self._require_writable()
         async with self._mutation_lock:
             await self._refresh_accounts_for_management_read_unlocked()
             await self._delete_account_identity(account_id)
@@ -1507,6 +1557,7 @@ class FileStore(AccountStore):
         )
 
     async def set_role(self, account_id: str, user_id: str, role: str) -> None:
+        self._require_writable()
         async with self._mutation_lock:
             await self._refresh_accounts_for_management_read_unlocked()
             await self._refresh_users_for_management_read_unlocked(account_id)
@@ -1521,6 +1572,7 @@ class FileStore(AccountStore):
         owner_account_id: str,
         owner_user_id: str,
     ) -> tuple[DeletionRecord, bool]:
+        self._require_writable()
         async with self._mutation_lock:
             await self._refresh_accounts_for_management_read_unlocked()
             if user_id is not None:
@@ -1543,6 +1595,7 @@ class FileStore(AccountStore):
         owner_account_id: str,
         owner_user_id: str,
     ) -> DeletionRecord:
+        self._require_writable()
         async with self._mutation_lock:
             return await self._replace_deletion_task(
                 account_id,
@@ -1554,6 +1607,7 @@ class FileStore(AccountStore):
             )
 
     async def finish_deletion(self, account_id: str, user_id: str | None, task_id: str) -> bool:
+        self._require_writable()
         async with self._mutation_lock:
             return await self._finish_deletion(account_id, user_id, task_id)
 
@@ -1570,6 +1624,7 @@ class FileStore(AccountStore):
         return self._iter_deletions()
 
     async def create_group(self, account_id: str, group_id: str) -> GroupSummary:
+        self._require_writable()
         await self._refresh_accounts_for_management_read()
         return await self._create_group(account_id, group_id)
 
@@ -1591,6 +1646,7 @@ class FileStore(AccountStore):
         return self._get_user_group_ids(account_id, user_id)
 
     async def add_group_members(self, account_id: str, group_id: str, user_ids: list[str]) -> bool:
+        self._require_writable()
         async with self._mutation_lock:
             await self._refresh_users_for_management_read_unlocked(account_id)
             return await self._add_group_members(account_id, group_id, user_ids)
@@ -1598,11 +1654,13 @@ class FileStore(AccountStore):
     async def remove_group_members(
         self, account_id: str, group_id: str, user_ids: list[str]
     ) -> bool:
+        self._require_writable()
         async with self._mutation_lock:
             await self._refresh_accounts_for_management_read_unlocked()
             return await self._remove_group_members(account_id, group_id, user_ids)
 
     async def delete_group(self, account_id: str, group_id: str) -> None:
+        self._require_writable()
         await self._refresh_accounts_for_management_read()
         await self._delete_group(account_id, group_id)
 
@@ -1614,6 +1672,7 @@ class FileStore(AccountStore):
         *,
         expected_api_key: str | None = None,
     ) -> None:
+        self._require_writable()
         async with self._mutation_lock:
             await self._set_user_key(
                 account_id,
@@ -1662,6 +1721,7 @@ class FileStore(AccountStore):
         return None
 
     async def revoke_active_api_keys(self, account_id: str, user_id: str | None = None) -> None:
+        self._require_writable()
         async with self._mutation_lock:
             await self._revoke_user_keys(account_id, user_id)
 

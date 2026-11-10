@@ -186,7 +186,7 @@ def visible_roots(ctx: RequestContext) -> list[str]:
     return [
         "viking://resources",
         "viking://agent",
-        canonical_user_root(ctx),
+        *(ctx.data_access.effective_targets if ctx.data_access else [canonical_user_root(ctx)]),
     ]
 
 
