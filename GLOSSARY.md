@@ -33,3 +33,26 @@ _Avoid_: 手动接入
 
 **自动创建应用 (Auto-create app)**:
 studio 通过浏览器自动化替用户在开放平台创建应用并抄回凭证的接入方式。Lark 不支持这种方式。
+
+## Configuration
+
+**热更新 (hot reload)**:
+`ov.conf` 改动后不重启服务即在运行中的服务生效。默认每个字段都可热更新。
+_Avoid_: 实时生效、动态配置（后者指 Account/Cluster 运行时配置）
+
+**需重启字段 (restart-only field)**:
+无法热更新、改动后需重启服务才生效的 `ov.conf` 字段；只标记这类字段，其余字段默认可热更新。
+
+**运行时配置 (runtime config)**:
+经 Admin API 修改、按 Account 或 Cluster 存储的配置覆盖层，与 `ov.conf` 是两个来源。
+_Avoid_: 热更新
+
+**推荐配置 (recommended config)**:
+写入用户 `ov.conf` 的一组建议值：文档标注推荐的值与按用户实际环境给出的建议；已有值保留，不写默认值。
+
+**内置本地模型 (built-in local model)**:
+在服务进程内运行、首次使用时下载到本地缓存的模型，无需外部推理服务。现有 embedding 即此类；rerank 与检索规划按需启用。
+_Avoid_: Ollama 模型（依赖外部服务）
+
+**检索规划 (query planner)**:
+检索前做意图分析与查询改写的轻量模型；未配置时回退到 VLM。
