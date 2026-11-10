@@ -101,6 +101,8 @@ type FieldProps = {
   onChange: (value: unknown) => void
   // $ref names resolved by ancestors on the current render path; a repeat marks a cyclic schema.
   seen?: string[]
+  // Scalar sections already title the section; the field label stays for screen readers only.
+  labelHidden?: boolean
 }
 
 // ov.conf schema descriptions come from the backend in English; `settings.schemaDescriptions`
@@ -147,13 +149,15 @@ function FieldTitle({
   id,
   name,
   title,
+  hidden,
 }: {
   id: string
   name: string
   title?: string
+  hidden?: boolean
 }) {
   return (
-    <FieldLabel htmlFor={id}>
+    <FieldLabel htmlFor={id} className={hidden ? 'sr-only' : undefined}>
       {title ?? name}
       {/* The space keeps the accessible name "<description> <key>". */}
       {title ? (
@@ -173,6 +177,7 @@ function SecretValue({
   disabled,
   onChange,
   help,
+  labelHidden,
 }: {
   id: string
   name: string
@@ -180,6 +185,7 @@ function SecretValue({
   disabled: boolean
   onChange: (value: unknown) => void
   help?: string
+  labelHidden?: boolean
 }) {
   const { t } = useTranslation('settings')
   // Typed secrets live in local state; "" stays local so an untouched field keeps
@@ -188,7 +194,7 @@ function SecretValue({
   const { title, rest } = splitHelp(help)
   return (
     <Field className="gap-2">
-      <FieldTitle id={id} name={name} title={title} />
+      <FieldTitle id={id} name={name} title={title} hidden={labelHidden} />
       <Input
         id={id}
         type="password"
@@ -214,6 +220,7 @@ function JsonValue({
   disabled,
   onChange,
   help,
+  labelHidden,
 }: {
   id: string
   name: string
@@ -221,6 +228,7 @@ function JsonValue({
   disabled: boolean
   onChange: (value: unknown) => void
   help?: string
+  labelHidden?: boolean
 }) {
   const { t } = useTranslation('settings')
   const [text, setText] = React.useState(
@@ -229,7 +237,7 @@ function JsonValue({
   const { title, rest } = splitHelp(help)
   return (
     <Field className="gap-2">
-      <FieldTitle id={id} name={name} title={title} />
+      <FieldTitle id={id} name={name} title={title} hidden={labelHidden} />
       <Textarea
         id={id}
         rows={4}
@@ -266,12 +274,13 @@ function SchemaField({
   schema,
   onChange,
   seen = [],
+  labelHidden,
 }: FieldProps) {
   const { t } = useTranslation('settings')
   const chain = refChain(schema, node)
   // Cyclic $ref on the render path: degrade to the JSON editor instead of recursing forever.
   const prop = chain.some((ref) => seen.includes(ref))
-    ? {}
+    ? { description: node.description }
     : resolveNode(schema, node)
   const isObject = prop.type === 'object' && prop.properties
   // Nested objects keep their own description under `_`, like sections.
@@ -313,12 +322,13 @@ function SchemaField({
         disabled={disabled}
         onChange={onChange}
         help={help}
+        labelHidden={labelHidden}
       />
     )
   if (Array.isArray(prop.enum))
     return (
       <Field className="gap-2">
-        <FieldTitle id={id} name={name} title={title} />
+        <FieldTitle id={id} name={name} title={title} hidden={labelHidden} />
         <Select
           items={prop.enum.map((item: unknown) => ({
             value: String(item),
@@ -350,7 +360,7 @@ function SchemaField({
             checked={value === true}
             onCheckedChange={(checked) => onChange(checked === true)}
           />
-          <FieldTitle id={id} name={name} title={title} />
+          <FieldTitle id={id} name={name} title={title} hidden={labelHidden} />
         </div>
         <Help text={rest} />
       </Field>
@@ -358,7 +368,7 @@ function SchemaField({
   if (prop.type === 'integer' || prop.type === 'number')
     return (
       <Field className="gap-2">
-        <FieldTitle id={id} name={name} title={title} />
+        <FieldTitle id={id} name={name} title={title} hidden={labelHidden} />
         <Input
           id={id}
           type="number"
@@ -380,7 +390,7 @@ function SchemaField({
   if (prop.type === 'string')
     return (
       <Field className="gap-2">
-        <FieldTitle id={id} name={name} title={title} />
+        <FieldTitle id={id} name={name} title={title} hidden={labelHidden} />
         <Input
           id={id}
           type="text"
@@ -401,6 +411,7 @@ function SchemaField({
       disabled={disabled}
       onChange={onChange}
       help={help}
+      labelHidden={labelHidden}
     />
   )
 }
@@ -497,6 +508,7 @@ function SchemaSection({
             disabled={disabled}
             schema={schema}
             seen={chain}
+            labelHidden
             // Scalar sections store scalar edits; keep them as-is.
             onChange={(next) => onChange(next as ModelConfig)}
           />
@@ -570,7 +582,15 @@ export const SCHEMA_TABS: ReadonlyArray<{
   },
   {
     id: 'Storage',
-    sections: ['cache', 'storage', 'encryption', 'git', 'expiry', 'reindex', 'ttl'],
+    sections: [
+      'cache',
+      'storage',
+      'encryption',
+      'git',
+      'expiry',
+      'reindex',
+      'ttl',
+    ],
   },
   {
     id: 'Advanced',
@@ -681,8 +701,7 @@ export function SchemaSections({
   const sections = Object.entries(
     object(schema.properties) as Record<string, ConfigSchema>,
   ).filter(
-    ([key, node]) =>
-      !MODEL_TAB_KINDS.includes(key) && !isHidden(schema, node),
+    ([key, node]) => !MODEL_TAB_KINDS.includes(key) && !isHidden(schema, node),
   )
   if (!sections.length) return null
   return (

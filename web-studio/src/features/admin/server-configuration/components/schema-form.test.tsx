@@ -205,7 +205,9 @@ describe('SchemaSections description localization', () => {
         onChange={vi.fn()}
       />,
     )
-    expect(screen.getAllByText('Default user identifier').length).toBeGreaterThan(0)
+    expect(
+      screen.getAllByText('Default user identifier').length,
+    ).toBeGreaterThan(0)
     fireEvent.click(screen.getByText('models.schemaTabStorage'))
     expect(screen.getByText('Configuration for storage backend.')).toBeTruthy()
     expect(screen.getByText('Local data storage path')).toBeTruthy()
@@ -293,7 +295,8 @@ describe('SchemaSections deprecated fields', () => {
     $defs: {
       TransactionConfig: {
         type: 'object',
-        description: 'Deprecated compatibility settings for legacy transaction fields.',
+        description:
+          'Deprecated compatibility settings for legacy transaction fields.',
         properties: { lock_timeout: { type: 'integer' } },
       },
       PathLockConfig: {
@@ -312,13 +315,15 @@ describe('SchemaSections deprecated fields', () => {
       default_user: { type: 'string', description: 'Default user identifier' },
       default_agent: {
         anyOf: [{ type: 'string' }, { type: 'null' }],
-        description: 'Deprecated and ignored. User is the only data-plane identity.',
+        description:
+          'Deprecated and ignored. User is the only data-plane identity.',
       },
       service_name: { type: 'string', deprecated: true },
       storage: {
         type: 'object',
         // Mentions a deprecated field without being deprecated itself.
-        description: 'Storage. `workspace` overrides the deprecated `path` fields.',
+        description:
+          'Storage. `workspace` overrides the deprecated `path` fields.',
         properties: {
           workspace: { type: 'string', description: 'Local data storage path' },
           port: {
@@ -327,7 +332,8 @@ describe('SchemaSections deprecated fields', () => {
           },
           backend: {
             type: 'string',
-            description: "Backend provider (Deprecated, use 'provider' instead)",
+            description:
+              "Backend provider (Deprecated, use 'provider' instead)",
           },
           transaction: {
             $ref: '#/$defs/TransactionConfig',
@@ -498,5 +504,93 @@ describe('SchemaSections labels', () => {
     expect(screen.getByText('port').className).toContain(
       'text-muted-foreground',
     )
+  })
+
+  // Visible copies of a text, ignoring screen-reader-only labels.
+  const visible = (text: string) =>
+    screen.queryAllByText(text).filter((node) => !node.closest('.sr-only'))
+
+  it('shows a scalar section description only in the section title', () => {
+    render(
+      <SchemaSections
+        schema={{
+          properties: {
+            auto_generate_l1: {
+              type: 'boolean',
+              description: 'Generate L1 overviews automatically.',
+            },
+            default_search_limit: { type: 'integer' },
+          },
+        }}
+        content="{}"
+        edits={{}}
+        disabled={false}
+        onChange={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByText('models.schemaTabGeneral'))
+    expect(visible('Generate L1 overviews automatically.').length).toBe(1)
+    expect(visible('default_search_limit').length).toBe(1)
+    // The inner control keeps the full accessible name (the switch and its hidden input).
+    expect(
+      screen.getAllByLabelText(
+        'Generate L1 overviews automatically. auto_generate_l1',
+      ).length,
+    ).toBeGreaterThan(0)
+    expect(screen.getByLabelText('default_search_limit')).toBeTruthy()
+  })
+
+  it('keeps visible labels on fields inside object sections', () => {
+    render(
+      <SchemaSections
+        schema={{
+          properties: {
+            server: {
+              type: 'object',
+              description: 'Server settings.',
+              properties: {
+                port: { type: 'integer', description: 'Listen port.' },
+              },
+            },
+          },
+        }}
+        content="{}"
+        edits={{}}
+        disabled={false}
+        onChange={vi.fn()}
+      />,
+    )
+    expect(visible('Listen port.').length).toBe(1)
+    expect(visible('Server settings.').length).toBe(1)
+  })
+
+  it('keeps the description of a cyclic $ref field on its JSON editor', () => {
+    render(
+      <SchemaSections
+        schema={{
+          ...schema,
+          $defs: {
+            VLMConfig: {
+              ...schema.$defs.VLMConfig,
+              properties: {
+                ...schema.$defs.VLMConfig.properties,
+                backup: {
+                  ...schema.$defs.VLMConfig.properties.backup,
+                  description: 'Backup VLM configuration.',
+                },
+              },
+            },
+          },
+        }}
+        content="{}"
+        edits={{}}
+        disabled={false}
+        onChange={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByText('models.schemaTabRetrieval'))
+    expect(
+      screen.getByLabelText('Backup VLM configuration. backup'),
+    ).toBeTruthy()
   })
 })
