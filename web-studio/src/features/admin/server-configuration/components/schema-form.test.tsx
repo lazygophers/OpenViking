@@ -118,9 +118,13 @@ describe('SchemaSections scalar sections', () => {
         onChange={vi.fn()}
       />,
     )
-    const input = screen.getByLabelText<HTMLInputElement>('default_user')
+    const input = screen.getByLabelText<HTMLInputElement>(
+      'Default user identifier default_user',
+    )
     expect(input.value).toBe('alice')
-    expect(screen.getAllByText('Default user identifier').length).toBeGreaterThan(0)
+    expect(
+      screen.getAllByText('Default user identifier').length,
+    ).toBeGreaterThan(0)
   })
 
   it('emits a scalar replacement when a scalar section is edited', () => {
@@ -134,9 +138,12 @@ describe('SchemaSections scalar sections', () => {
         onChange={onChange}
       />,
     )
-    fireEvent.change(screen.getByLabelText('default_user'), {
-      target: { value: 'bob' },
-    })
+    fireEvent.change(
+      screen.getByLabelText('Default user identifier default_user'),
+      {
+        target: { value: 'bob' },
+      },
+    )
     expect(onChange).toHaveBeenCalledWith('default_user', 'bob')
   })
 })
@@ -376,22 +383,30 @@ describe('SchemaSections deprecated fields', () => {
 
   it('keeps sections and fields that only mention deprecation', () => {
     renderStorage()
+    expect(screen.getByText('Storage.')).toBeTruthy()
     expect(
-      screen.getByText('Storage. `workspace` overrides the deprecated `path` fields.'),
+      screen.getByText('`workspace` overrides the deprecated `path` fields.'),
     ).toBeTruthy()
-    expect(screen.getByLabelText('workspace')).toBeTruthy()
+    expect(
+      screen.getByLabelText('Local data storage path workspace'),
+    ).toBeTruthy()
     expect(screen.getByText('pathlock')).toBeTruthy()
     expect(screen.getByLabelText('lock_expire_secs')).toBeTruthy()
     fireEvent.click(screen.getByText('models.schemaTabGeneral'))
-    expect(screen.getByLabelText('default_user')).toBeTruthy()
+    expect(
+      screen.getByLabelText('Default user identifier default_user'),
+    ).toBeTruthy()
   })
 
   it('keeps stored deprecated values when another field is saved', () => {
     const onChange = vi.fn()
     renderStorage(onChange)
-    fireEvent.change(screen.getByLabelText('workspace'), {
-      target: { value: '/srv' },
-    })
+    fireEvent.change(
+      screen.getByLabelText('Local data storage path workspace'),
+      {
+        target: { value: '/srv' },
+      },
+    )
     expect(onChange).toHaveBeenCalledWith('storage', {
       ...stored.storage,
       workspace: '/srv',
@@ -439,5 +454,49 @@ describe('SchemaSections nested object descriptions', () => {
     )
     expect(screen.getByText('角色映射配置。')).toBeTruthy()
     expect(screen.queryByText('Role mapping configuration.')).toBeNull()
+  })
+})
+
+describe('SchemaSections labels', () => {
+  afterEach(() => {
+    translations = {}
+    cleanup()
+  })
+
+  it('labels fields with the first description sentence and keeps the key secondary', () => {
+    render(
+      <SchemaSections
+        schema={{
+          properties: {
+            server: {
+              type: 'object',
+              properties: {
+                port: {
+                  type: 'integer',
+                  description: 'Listen port, e.g. 1933. Restart required.',
+                },
+                host: { type: 'string', description: '监听地址。仅本机。' },
+                mode: { type: 'string' },
+              },
+            },
+          },
+        }}
+        content="{}"
+        edits={{}}
+        disabled={false}
+        onChange={vi.fn()}
+      />,
+    )
+    // "e.g." does not end the first sentence; the remainder stays below once.
+    expect(screen.getByLabelText('Listen port, e.g. 1933. port')).toBeTruthy()
+    expect(screen.getAllByText('Restart required.').length).toBe(1)
+    expect(screen.getByLabelText('监听地址。 host')).toBeTruthy()
+    expect(screen.getAllByText('仅本机。').length).toBe(1)
+    expect(screen.queryAllByText('监听地址。仅本机。').length).toBe(0)
+    // Without a description the key is the label.
+    expect(screen.getByLabelText('mode')).toBeTruthy()
+    expect(screen.getByText('port').className).toContain(
+      'text-muted-foreground',
+    )
   })
 })

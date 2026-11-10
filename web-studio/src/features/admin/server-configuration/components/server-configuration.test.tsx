@@ -1391,7 +1391,9 @@ it('keeps model row controls clickable without starting a drag', async () => {
 it('renders schema sections beyond the model forms and keeps secrets masked', async () => {
   mount()
   await screen.findByText('model-a')
-  const port = screen.getByLabelText<HTMLInputElement>('port')
+  const port = screen.getByLabelText<HTMLInputElement>(
+    'schemaDescriptions.server.port port',
+  )
   expect(port.value).toBe('1933')
   expect(
     screen.getByLabelText('root_api_key').getAttribute('placeholder'),
@@ -1408,7 +1410,7 @@ it('renders schema sections beyond the model forms and keeps secrets masked', as
 it('previews schema edits and confirms dangerous changes before saving', async () => {
   mount()
   await screen.findByText('model-a')
-  const port = screen.getByLabelText('port')
+  const port = screen.getByLabelText('schemaDescriptions.server.port port')
   fireEvent.change(port, { target: { value: '1934' } })
   await waitFor(() => expect(state.preview).toHaveBeenCalled())
   await waitFor(() =>

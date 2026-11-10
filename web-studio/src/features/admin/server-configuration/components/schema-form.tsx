@@ -121,6 +121,51 @@ function Help({ text }: { text?: string }) {
   ) : null
 }
 
+// The localized description is the primary label and the key is secondary system
+// info. Its first sentence (or first line) titles the field; any remainder stays below
+// as help. Abbreviations such as "e.g." do not end a sentence.
+const FIRST_SENTENCE =
+  /^.*?(?:[。！？]|(?<!\b(?:e\.g|i\.e|etc|vs))[.!?](?=\s|$))/
+function splitHelp(text?: string): { title?: string; rest?: string } {
+  if (!text) return {}
+  const line = text.split('\n', 1)[0]
+  const head = FIRST_SENTENCE.exec(line)?.[0] ?? line
+  const title = head.trim()
+  const rest = (title ? text.slice(head.length) : text).trim()
+  return { title: title || undefined, rest: rest || undefined }
+}
+
+function KeyName({ name }: { name: string }) {
+  return (
+    <span className="font-mono text-xs font-normal text-muted-foreground">
+      {name}
+    </span>
+  )
+}
+
+function FieldTitle({
+  id,
+  name,
+  title,
+}: {
+  id: string
+  name: string
+  title?: string
+}) {
+  return (
+    <FieldLabel htmlFor={id}>
+      {title ?? name}
+      {/* The space keeps the accessible name "<description> <key>". */}
+      {title ? (
+        <>
+          {' '}
+          <KeyName name={name} />
+        </>
+      ) : null}
+    </FieldLabel>
+  )
+}
+
 function SecretValue({
   id,
   name,
@@ -140,11 +185,10 @@ function SecretValue({
   // Typed secrets live in local state; "" stays local so an untouched field keeps
   // the stored value instead of clearing it.
   const [draft, setDraft] = React.useState('')
+  const { title, rest } = splitHelp(help)
   return (
     <Field className="gap-2">
-      <FieldLabel htmlFor={id} className="text-xs">
-        {name}
-      </FieldLabel>
+      <FieldTitle id={id} name={name} title={title} />
       <Input
         id={id}
         type="password"
@@ -158,7 +202,7 @@ function SecretValue({
           onChange(event.target.value === '' ? undefined : event.target.value)
         }}
       />
-      <Help text={help ?? t('models.secretKeepHint')} />
+      <Help text={help ? rest : t('models.secretKeepHint')} />
     </Field>
   )
 }
@@ -182,11 +226,10 @@ function JsonValue({
   const [text, setText] = React.useState(
     value === undefined || value === null ? '' : JSON.stringify(value, null, 2),
   )
+  const { title, rest } = splitHelp(help)
   return (
     <Field className="gap-2">
-      <FieldLabel htmlFor={id} className="text-xs">
-        {name}
-      </FieldLabel>
+      <FieldTitle id={id} name={name} title={title} />
       <Textarea
         id={id}
         rows={4}
@@ -207,7 +250,7 @@ function JsonValue({
           }
         }}
       />
-      <Help text={help} />
+      <Help text={rest} />
     </Field>
   )
 }
@@ -232,34 +275,32 @@ function SchemaField({
     : resolveNode(schema, node)
   const isObject = prop.type === 'object' && prop.properties
   // Nested objects keep their own description under `_`, like sections.
-  const help = schemaHelp(
-    t,
-    isObject ? [...path, '_'] : path,
-    prop.description,
-  )
+  const help = schemaHelp(t, isObject ? [...path, '_'] : path, prop.description)
+  const { title, rest } = splitHelp(help)
   if (isObject) {
     const current = object(value)
     return (
       <fieldset className="grid gap-4 rounded-md border p-4">
-        <legend className="px-1 font-mono text-sm">{name}</legend>
-        <Help text={help} />
-        {visibleProperties(schema, prop).map(
-          ([key, child]) => (
-            <SchemaField
-              key={key}
-              id={`${id}-${key}`}
-              name={key}
-              path={[...path, key]}
-              node={child}
-              value={current[key]}
-              stored={object(stored)[key]}
-              disabled={disabled}
-              schema={schema}
-              seen={[...seen, ...chain]}
-              onChange={(next) => onChange({ ...current, [key]: next })}
-            />
-          ),
-        )}
+        <legend className="flex items-center gap-2 px-1 text-sm font-medium">
+          {title ?? <span className="font-mono">{name}</span>}
+          {title ? <KeyName name={name} /> : null}
+        </legend>
+        <Help text={rest} />
+        {visibleProperties(schema, prop).map(([key, child]) => (
+          <SchemaField
+            key={key}
+            id={`${id}-${key}`}
+            name={key}
+            path={[...path, key]}
+            node={child}
+            value={current[key]}
+            stored={object(stored)[key]}
+            disabled={disabled}
+            schema={schema}
+            seen={[...seen, ...chain]}
+            onChange={(next) => onChange({ ...current, [key]: next })}
+          />
+        ))}
       </fieldset>
     )
   }
@@ -277,9 +318,7 @@ function SchemaField({
   if (Array.isArray(prop.enum))
     return (
       <Field className="gap-2">
-        <FieldLabel htmlFor={id} className="text-xs">
-          {name}
-        </FieldLabel>
+        <FieldTitle id={id} name={name} title={title} />
         <Select
           items={prop.enum.map((item: unknown) => ({
             value: String(item),
@@ -298,7 +337,7 @@ function SchemaField({
           </SelectTrigger>
           <SelectContent />
         </Select>
-        <Help text={help} />
+        <Help text={rest} />
       </Field>
     )
   if (prop.type === 'boolean')
@@ -311,19 +350,15 @@ function SchemaField({
             checked={value === true}
             onCheckedChange={(checked) => onChange(checked === true)}
           />
-          <FieldLabel htmlFor={id} className="font-mono text-xs">
-            {name}
-          </FieldLabel>
+          <FieldTitle id={id} name={name} title={title} />
         </div>
-        <Help text={help} />
+        <Help text={rest} />
       </Field>
     )
   if (prop.type === 'integer' || prop.type === 'number')
     return (
       <Field className="gap-2">
-        <FieldLabel htmlFor={id} className="text-xs">
-          {name}
-        </FieldLabel>
+        <FieldTitle id={id} name={name} title={title} />
         <Input
           id={id}
           type="number"
@@ -339,15 +374,13 @@ function SchemaField({
             )
           }
         />
-        <Help text={help} />
+        <Help text={rest} />
       </Field>
     )
   if (prop.type === 'string')
     return (
       <Field className="gap-2">
-        <FieldLabel htmlFor={id} className="text-xs">
-          {name}
-        </FieldLabel>
+        <FieldTitle id={id} name={name} title={title} />
         <Input
           id={id}
           type="text"
@@ -356,7 +389,7 @@ function SchemaField({
           value={value === undefined || value === null ? '' : String(value)}
           onChange={(event) => onChange(event.target.value)}
         />
-        <Help text={help} />
+        <Help text={rest} />
       </Field>
     )
   // Arrays, unions and free-form dicts fall back to a small JSON editor.
@@ -420,20 +453,23 @@ function SchemaSection({
     prop.description,
   )
   const fields = visibleProperties(schema, prop)
+  const { title, rest } = splitHelp(help)
   return (
     <details
       className="min-w-0 border-b pb-4 last:border-b-0"
       open={Boolean(edit)}
     >
-      <summary className="w-fit cursor-pointer font-mono text-sm font-medium hover:underline">
-        <span className="text-muted-foreground">{name}</span>
-        {help ? (
-          <span className="ml-2 text-xs font-normal">
-            {help}
+      <summary className="w-fit cursor-pointer text-sm font-medium hover:underline">
+        {title ?? <span className="font-mono">{name}</span>}
+        {title ? (
+          <span className="ml-2">
+            <KeyName name={name} />
           </span>
         ) : null}
       </summary>
       <div className="mt-4 grid gap-4">
+        {/* Scalar sections show the remainder on their single field instead. */}
+        {fields.length ? <Help text={rest} /> : null}
         {fields.length ? (
           fields.map(([key, child]) => (
             <SchemaField
