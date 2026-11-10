@@ -1067,6 +1067,7 @@ const workspace = {
       saving: '保存中...',
       saved: '已生效 {{applied}} 项，以下 {{pending}} 项需重启',
       failedConsumers: '以下组件未能应用新配置：',
+      reloadError: '配置文件无效，改动未生效：',
       saveAndRestart: '保存并重启',
       restartService: '重启服务',
       restarting: '正在重启服务，等待连接恢复…',

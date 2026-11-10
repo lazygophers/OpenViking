@@ -434,6 +434,7 @@ export function ServerConfigurationEditor() {
   )
   const queryClient = useQueryClient()
   const queryKey = ['server-configuration', identityScopeKey]
+  const draftRef = React.useRef<ConfigFileDraft | null>(null)
   const query = useQuery({
     queryKey,
     queryFn: () => {
@@ -442,8 +443,13 @@ export function ServerConfigurationEditor() {
     },
     enabled: allowed,
     retry: false,
+    // Follow external edits (reload errors, restart-pending) from the file
+    // watcher; paused while a draft is open so a refetch cannot invalidate
+    // the revision the save will send.
+    refetchInterval: draftRef.current ? false : 10_000,
   })
   const [draft, setDraft] = React.useState<ConfigFileDraft | null>(null)
+  draftRef.current = draft
   const [editMode, setEditMode] = React.useState<'form' | 'file'>('form')
   const [baseline, setBaseline] =
     React.useState<ConfigFileConfiguration | null>(null)
@@ -734,6 +740,11 @@ export function ServerConfigurationEditor() {
       <div className="grid min-w-0 gap-8">
         <div className="grid gap-3 border-b pb-5 text-sm">
           {loadError}
+          {query.data?.reload_error && (
+            <p role="alert" className="text-destructive">
+              {t('models.reloadError')} {query.data.reload_error}
+            </p>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3">
               <FileTextIcon className="size-4 text-muted-foreground" />

@@ -145,6 +145,7 @@ const data = {
   file_path: '/server/ov.conf',
   writable: true,
   restart_pending: [] as string[],
+  reload_error: null as string | null,
   restart: { supported: true, instance_id: 'new', restarting: false },
   revision: 'revision',
   models: {
@@ -368,6 +369,18 @@ it('shows file scope, restart and override warnings and blocks saves to read-onl
       .hasAttribute('disabled'),
   ).toBe(true)
   expect(state.save).not.toHaveBeenCalled()
+})
+it('shows an error banner for an invalid external edit and clears it when fixed', async () => {
+  mount({
+    ...structuredClone(data),
+    reload_error: 'ov.conf must contain a JSON object',
+  })
+  const banner = await screen.findByText(/models.reloadError/)
+  expect(banner.textContent).toContain('ov.conf must contain a JSON object')
+  cleanup()
+  mount()
+  await screen.findByText('model-a')
+  expect(screen.queryByText(/models.reloadError/)).toBeNull()
 })
 it('stages additions and confirmed deletions, cancels edits and undoes the draft', async () => {
   mount()

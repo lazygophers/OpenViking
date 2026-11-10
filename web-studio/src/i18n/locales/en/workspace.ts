@@ -1123,6 +1123,7 @@ const workspace = {
       saved:
         'Saved. {{applied}} change(s) applied now; {{pending}} need a restart.',
       failedConsumers: 'Some components failed to apply the new settings:',
+      reloadError: 'The configuration file is invalid and was not applied:',
       saveAndRestart: 'Save and restart',
       restartService: 'Restart service',
       restarting: 'Restarting the service, waiting for the connection…',

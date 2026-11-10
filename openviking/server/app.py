@@ -454,12 +454,49 @@ def create_app(
                 from openviking_gateway.app import seed_defaults
 
                 await seed_defaults(gateway, "default")
+            # Watch ov.conf for external edits (Studio saves already apply
+            # through the API; the watcher's reload dedupes the echo).
+            async def _reload_from_file_change() -> None:
+                if app.state.restart_controller.requested:
+                    return
+                async with app.state.restart_controller.lock:
+                    from openviking.config import hot_reload
+                    from openviking.server.dependencies import get_service
+
+                    service = get_service()
+                    await hot_reload.reload_config_file(
+                        app.state.server_config_overrides,
+                        service.runtime_config_manager,
+                        service.agent_evolution_base_config,
+                    )
+
+            from openviking.config.config_file import _path
+            from openviking.config.file_watcher import watch_config_file
+
+            try:
+                conf_path = _path()
+            except ValueError:
+                conf_path = None
+            watcher_task = (
+                asyncio.create_task(watch_config_file(_reload_from_file_change, conf_path))
+                if conf_path is not None
+                else None
+            )
+            if watcher_task is not None:
+                app.state.config_file_watcher_task = watcher_task
+                logger.info("Watching %s for external edits", conf_path)
             yield
 
         # Cleanup
         from openviking.metrics.global_api import shutdown_metrics_async
         from openviking.observability.usage_audit import shutdown_usage_audit
 
+        if watcher_task is not None:
+            watcher_task.cancel()
+            try:
+                await watcher_task
+            except (asyncio.CancelledError, Exception):
+                pass
         await shutdown_usage_audit(app=app)
         await shutdown_metrics_async(app=app)
         if config.observability.metrics.enabled:
