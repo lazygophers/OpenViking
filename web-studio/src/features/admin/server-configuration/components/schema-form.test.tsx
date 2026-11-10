@@ -751,3 +751,77 @@ describe('SchemaSections restart-required badge', () => {
     expect(summary?.textContent).toContain('storage')
   })
 })
+
+describe('SchemaSections parser base fields', () => {
+  afterEach(() => {
+    translations = {}
+    cleanup()
+  })
+
+  const parserSchema = {
+    properties: {
+      image: {
+        type: 'object',
+        description: 'Image parsing configuration',
+        properties: {
+          enabled: { type: 'boolean', description: 'Whether this parser is enabled.' },
+          max_content_length: {
+            type: ['integer', 'null'],
+            description: 'Characters per processing batch.',
+          },
+          encoding: { type: ['string', 'null'], description: 'Preferred encoding.' },
+          enable_vlm: { type: 'boolean', description: 'Whether to use the VLM.' },
+        },
+      },
+      markdown: {
+        type: 'object',
+        description: 'Markdown parsing configuration',
+        properties: {
+          max_content_length: {
+            type: ['integer', 'null'],
+            description: 'Characters per processing batch.',
+          },
+        },
+      },
+    },
+  }
+
+  it('hides base fields the section parser never reads', () => {
+    render(
+      <SchemaSections
+        schema={parserSchema}
+        content="{}"
+        edits={{}}
+        disabled={false}
+        onChange={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByText('models.schemaTabParsing'))
+    // image never reads max_content_length / encoding; markdown does (markdown.py:446).
+    expect(screen.getAllByLabelText(/max_content_length/)).toHaveLength(1)
+    expect(screen.queryByLabelText(/encoding/)).toBeNull()
+    expect(screen.getByRole('switch', { name: /enable_vlm/ })).toBeTruthy()
+  })
+
+  it('keeps stored hidden base values when another field is saved', () => {
+    const onChange = vi.fn()
+    render(
+      <SchemaSections
+        schema={parserSchema}
+        content={JSON.stringify({
+          image: { max_content_length: 5000, encoding: 'utf-8', enable_vlm: true },
+        })}
+        edits={{}}
+        disabled={false}
+        onChange={onChange}
+      />,
+    )
+    fireEvent.click(screen.getByText('models.schemaTabParsing'))
+    fireEvent.click(screen.getByRole('switch', { name: /enable_vlm/ }))
+    expect(onChange).toHaveBeenCalledWith('image', {
+      max_content_length: 5000,
+      encoding: 'utf-8',
+      enable_vlm: false,
+    })
+  })
+})

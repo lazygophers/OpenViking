@@ -953,3 +953,29 @@ class VLMConfig(BaseModel):
 
 # Resolve forward reference for backup field
 VLMConfig.model_rebuild()
+
+
+class QueryPlannerConfig(VLMConfig):
+    """query_planner section settings.
+
+    Same shape as VLMConfig, but max_concurrent is read per request
+    (openviking/config/vlm.py), so it stays hot-reloadable instead of
+    inheriting VLMConfig's restart-required flag: the vlm section's
+    max_concurrent is captured at startup for queue worker sizing
+    (openviking/service/core.py), the query_planner one is not.
+    """
+
+    max_concurrent: int = Field(
+        default=VLMConfig.model_fields["max_concurrent"].default,
+        description=VLMConfig.model_fields["max_concurrent"].description,
+    )
+
+    # Nested failover keeps the planner shape (and its hot max_concurrent) instead
+    # of pointing back at VLMConfig, whose max_concurrent is restart-required.
+    backup: Optional["QueryPlannerConfig"] = Field(
+        default=None,
+        description="Backup query planner configuration for failover (legacy)",
+    )
+
+
+QueryPlannerConfig.model_rebuild()

@@ -46,7 +46,7 @@ from openviking.parse.temp import get_parser_download_temp_dir
 from openviking.utils.network_guard import build_httpx_request_validation_hooks
 from openviking_cli.utils.logger import get_logger
 
-from .base import DataAccessor, LocalResource, SourceType
+from .base import DataAccessor, LocalResource, SourceType, require_parser_enabled
 from .http_accessor import HTTPAccessor
 
 logger = get_logger(__name__)
@@ -288,6 +288,7 @@ class WebFeedAccessor(DataAccessor):
 
     async def access(self, source: Union[str, Path], **kwargs) -> LocalResource:
         """Fetch the sitemap/feed, mirror its pages, return a directory resource."""
+        require_parser_enabled("webfeed")
         source_url = str(source)
         request_validator = kwargs.get("request_validator")
         cfg = self._resolve_settings(kwargs)

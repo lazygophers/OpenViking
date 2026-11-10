@@ -149,7 +149,8 @@ AUDITED_RESTART_ONLY = {
     "storage",
     "embedding.max_concurrent",
     "vlm.max_concurrent",
-    "query_planner.max_concurrent",
+    # query_planner.max_concurrent is read per request (config/vlm.py) and is hot;
+    # it no longer carries the restart flag inherited via VLMConfig (ticket 13).
     "rules",
     "retrieval.enable_intent",
     "retrieval.recall_intent_timeout_s",

@@ -724,6 +724,7 @@ export function ServerConfigurationEditor() {
       : ([
           { key: 'model', required: true },
           { key: 'timeout', type: 'number', min: 0.001 },
+          { key: 'max_concurrent', type: 'number', min: 1, restart: true },
           { key: 'thinking', type: 'toggle' },
         ] as FieldSpec[])
     : editor

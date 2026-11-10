@@ -30,7 +30,7 @@ from openviking.utils.exceptions import error_code_from_http_status
 from openviking_cli.exceptions import InvalidArgumentError, OpenVikingError
 from openviking_cli.utils.logger import get_logger
 
-from .base import DataAccessor, LocalResource, SourceType
+from .base import DataAccessor, LocalResource, SourceType, require_parser_enabled
 from .feishu_session import FeishuAccessContext, FeishuApiSession
 from .mime_types import get_preferred_extension
 
@@ -480,6 +480,7 @@ class FeishuAccessor(DataAccessor):
 
     async def access(self, source: Union[str, Path], **kwargs) -> LocalResource:
         """Bind request-scoped state, then fetch the source."""
+        require_parser_enabled("feishu")
         worker = self._new_operation(
             source,
             config=kwargs.get("feishu_config"),

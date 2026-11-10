@@ -110,15 +110,39 @@ function isHidden(schema: ConfigSchema, node: ConfigSchema): boolean {
   )
 }
 
+// Parser sections whose parser never reads the shared ParserConfig base fields
+// (max_content_length / encoding / max_section_chars / section_size_flexibility).
+// Display-layer hide only: hidden fields stay in the stored value via the spread
+// in mergeSection, so saving never drops them. Field-consumption evidence:
+// media parsers read only their own fields (openviking/parse/parsers/media/*.py),
+// the code repo path reads only code.github_domains / github_raw_domain
+// (openviking/parse/parsers/code/code.py), feishu reads only its API fields
+// (openviking/parse/accessors/feishu_accessor.py), webfeed merges only
+// cfg.<own fields> (openviking/parse/accessors/web_feed_accessor.py); the base
+// fields are consumed only by the markdown/text parsers (markdown.py:446,669-671,
+// base_parser.py:86). max_section_size is deprecated everywhere already.
+const SECTION_HIDDEN_FIELDS: Record<string, string[]> = {
+  image: ['max_content_length', 'encoding', 'section_size_flexibility', 'max_section_chars'],
+  audio: ['max_content_length', 'encoding', 'section_size_flexibility', 'max_section_chars'],
+  video: ['max_content_length', 'encoding', 'section_size_flexibility', 'max_section_chars'],
+  code: ['max_content_length', 'encoding', 'section_size_flexibility', 'max_section_chars'],
+  feishu: ['max_content_length', 'encoding', 'section_size_flexibility', 'max_section_chars'],
+  webfeed: ['max_content_length', 'encoding', 'section_size_flexibility', 'max_section_chars'],
+}
+
 // Properties the form renders. Hidden fields stay in the stored value: callers spread
 // the current object before applying an edit, so saving never drops them.
 function visibleProperties(
   schema: ConfigSchema,
   prop: ConfigSchema,
+  section: string,
 ): Array<[string, ConfigSchema]> {
+  const hidden = SECTION_HIDDEN_FIELDS[section] ?? []
   return Object.entries(
     (prop.properties ?? {}) as Record<string, ConfigSchema>,
-  ).filter(([, child]) => !isHidden(schema, child))
+  ).filter(
+    ([key, child]) => !hidden.includes(key) && !isHidden(schema, child),
+  )
 }
 
 type FieldProps = {
@@ -372,7 +396,7 @@ function SchemaField({
           <RestartBadge node={prop} />
         </legend>
         <Help text={rest} />
-        {visibleProperties(schema, prop).map(([key, child]) => (
+        {visibleProperties(schema, prop, path[0]).map(([key, child]) => (
           <SchemaField
             key={key}
             id={`${id}-${key}`}
@@ -595,7 +619,7 @@ function SchemaSection({
     prop.properties ? [name, '_'] : [name],
     prop.description,
   )
-  const fields = visibleProperties(schema, prop)
+  const fields = visibleProperties(schema, prop, name)
   const { title, rest } = splitHelp(help)
   return (
     <details

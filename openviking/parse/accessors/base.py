@@ -37,6 +37,19 @@ class SourceType:
     """Feishu/Lark document (from FeishuAccessor)."""
 
 
+def require_parser_enabled(section: str) -> None:
+    """Reject processing when the ov.conf `<section>.enabled` switch is off.
+
+    Read-entry gate mirroring parsers/anydoc.py:62: a disabled parser rejects
+    the request with an error instead of parsing silently.
+    """
+    from openviking_cli.utils.config import get_openviking_config
+
+    parser_config = getattr(get_openviking_config(), section, None)
+    if getattr(parser_config, "enabled", True) is False:
+        raise RuntimeError(f"{section} parser is disabled ({section}.enabled is false)")
+
+
 @dataclass
 class LocalResource:
     """

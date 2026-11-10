@@ -534,6 +534,29 @@ it.each(['vlmType', 'embeddingType'])(
     expect(JSON.stringify(changes)).not.toContain('__custom_openai')
   },
 )
+it('saves the VLM max_concurrent policy with the restart-required badge', async () => {
+  mount()
+  await screen.findByText('model-a')
+  fireEvent.click(
+    section('vlmType').getByRole('button', { name: 'models.parameters' }),
+  )
+  const dialog = within(screen.getByRole('dialog'))
+  expect(dialog.getByText('models.schemaRestartRequired')).toBeTruthy()
+  fireEvent.change(
+    dialog.getByLabelText<HTMLInputElement>(/^models\.fields\.max_concurrent/),
+    {
+      target: { value: '7' },
+    },
+  )
+  await apply()
+  fireEvent.click(screen.getByRole('button', { name: 'models.saveAll' }))
+  await waitFor(() =>
+    expect(JSON.parse(state.save.mock.calls[0][0])).toEqual({
+      ...file,
+      vlm: { ...language, max_concurrent: 7 },
+    }),
+  )
+})
 it('saves visible categories together without altering hidden model settings', async () => {
   mount()
   await screen.findByText('model-a')

@@ -66,7 +66,7 @@ from .runtime_field import RuntimeField
 from .storage_config import StorageConfig
 from .telemetry_config import TelemetryConfig
 from .ttl_config import TTLConfig
-from .vlm_config import VLMConfig
+from .vlm_config import QueryPlannerConfig, VLMConfig
 
 
 def _get_config_logger():
@@ -330,7 +330,7 @@ class OpenVikingConfig(BaseModel):
 
     vlm: VLMConfig = Field(default_factory=VLMConfig, description="VLM configuration")
 
-    query_planner: Optional[VLMConfig] = Field(
+    query_planner: Optional[QueryPlannerConfig] = Field(
         default=None,
         description=(
             "Optional lightweight model configuration for retrieval intent analysis and query "

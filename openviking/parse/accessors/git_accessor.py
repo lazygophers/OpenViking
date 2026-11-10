@@ -45,7 +45,7 @@ from openviking.utils.git_auth import (
 )
 from openviking_cli.utils.logger import get_logger
 
-from .base import DataAccessor, LocalResource, SourceType
+from .base import DataAccessor, LocalResource, SourceType, require_parser_enabled
 
 logger = get_logger(__name__)
 
@@ -116,6 +116,7 @@ class GitAccessor(DataAccessor):
         Returns:
             LocalResource pointing to the local directory
         """
+        require_parser_enabled("code")
         source_str = str(source)
         temp_local_dir = None
         branch = kwargs.get("branch") or kwargs.get("ref")
