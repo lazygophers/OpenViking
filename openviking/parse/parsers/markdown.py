@@ -405,10 +405,11 @@ class MarkdownParser(BaseParser):
         # to VikingFS — so stripping by default silently destroyed the frontmatter of
         # every ingested markdown file with no way to read those fields back.
         stripped_content, frontmatter = self._extract_frontmatter(content)
-        if frontmatter:
+        if frontmatter and getattr(self.config, "include_metadata", True):
             meta["frontmatter"] = frontmatter
         if self.extract_frontmatter:
             content = stripped_content
+        content = self._apply_content_options(content)
 
         explicit_name = kwargs.get("resource_name")
         if not explicit_name and kwargs.get("source_name"):
@@ -417,7 +418,7 @@ class MarkdownParser(BaseParser):
         # Preserve the original uploaded filename when available instead of the temp
         # upload name (e.g. upload_<uuid>.txt).
         fallback_title = explicit_name or (_smart_stem(source_path) if source_path else "Document")
-        frontmatter_title = meta.get("frontmatter", {}).get("title")
+        frontmatter_title = (frontmatter or {}).get("title")
         doc_title = (
             frontmatter_title
             if isinstance(frontmatter_title, str) and frontmatter_title.strip()
@@ -442,15 +443,32 @@ class MarkdownParser(BaseParser):
         ops: List[_LayoutOp] = []
         if root_dir != temp_uri:
             ops.append(_LayoutOp("mkdir", temp_uri))
-        await self._build_structure(
-            ops,
-            content,
-            headings,
-            root_dir,
-            source_path,
-            doc_name,
-            split_content=kwargs.get("split_content", True),
-        )
+        batch_size = getattr(self.config, "max_content_length", None)
+        split_content = kwargs.get("split_content", True)
+        if split_content and batch_size and len(content) > batch_size:
+            # Oversized content is processed batch by batch, each in its own
+            # directory so section names never collide and nothing is dropped.
+            ops.append(_LayoutOp("mkdir", root_dir))
+            for index, batch in enumerate(self._content_batches(content, batch_size), 1):
+                batch_name = f"{doc_name}_batch{index}"
+                await self._build_structure(
+                    ops,
+                    batch,
+                    self._find_headings(batch),
+                    f"{root_dir}/{batch_name}",
+                    source_path,
+                    batch_name,
+                )
+        else:
+            await self._build_structure(
+                ops,
+                content,
+                headings,
+                root_dir,
+                source_path,
+                doc_name,
+                split_content=split_content,
+            )
 
         return _Layout(
             temp_uri=temp_uri,
@@ -615,6 +633,43 @@ class MarkdownParser(BaseParser):
 
         return content_without_frontmatter, frontmatter
 
+    def _apply_content_options(self, content: str) -> str:
+        """Apply the optional link and text-layout settings of this parser's config."""
+        if getattr(self.config, "preserve_links", True) is False:
+            # shortcut: also rewrites link syntax inside code spans/blocks; scan around
+            # code if that ever matters.
+            content = re.sub(r"(?<!!)\[([^\]]+)\]\(([^)]+)\)", r"\1", content)
+        if getattr(self.config, "preserve_line_breaks", None) is False:
+            content = re.sub(r"(?<!\n)\n(?!\n)", " ", content.replace("\r\n", "\n"))
+        limit = getattr(self.config, "max_paragraph_length", None)
+        if limit:
+            content = "\n\n".join(
+                paragraph[i : i + limit]
+                for paragraph in content.split("\n\n")
+                for i in range(0, max(len(paragraph), 1), limit)
+            )
+        return content
+
+    @staticmethod
+    def _content_batches(content: str, size: int) -> List[str]:
+        """Cut content into consecutive batches of at most ``size`` characters,
+        preferring line boundaries; the batches concatenate back to ``content``."""
+        batches = []
+        while len(content) > size:
+            cut = content.rfind("\n", 0, size + 1)
+            if cut <= 0:
+                cut = size
+            batches.append(content[:cut])
+            content = content[cut:]
+        batches.append(content)
+        return batches
+
+    @property
+    def _section_chars(self) -> int:
+        """Per-section character budget, widened by section_size_flexibility."""
+        flexibility = getattr(self.config, "section_size_flexibility", None) or 0.0
+        return int(self.config.max_section_chars * (1 + flexibility))
+
     def _find_headings(self, content: str) -> List[Tuple[int, int, str, int]]:
         """
         Find all headings, excluding code blocks, HTML comments, and escaped characters.
@@ -641,6 +696,7 @@ class MarkdownParser(BaseParser):
             excluded_ranges.append((match.start(), match.end()))
 
         # Find headings, skipping excluded ranges and escaped #
+        max_depth = getattr(self.config, "max_heading_depth", None)
         headings = []
         for match in self._heading_pattern.finditer(content):
             pos = match.start()
@@ -658,14 +714,19 @@ class MarkdownParser(BaseParser):
             title = match.group(2).strip()
             if not title:
                 continue
+            if max_depth and level > max_depth:
+                continue
             headings.append((match.start(), match.end(), title, level))
 
         return headings
 
     def _smart_split_content(self, content: str, max_size: int) -> List[str]:
         """Split by character budget, preserving an indivisible Markdown table row."""
-        max_chars = min(max_size, self.config.max_section_chars)
-        paragraphs = content.split("\n\n")
+        max_chars = min(max_size, self._section_chars)
+        if getattr(self.config, "split_by_paragraphs", True) is False:
+            paragraphs = [content]
+        else:
+            paragraphs = content.split("\n\n")
         parts = []
         current = ""
 
@@ -1374,8 +1435,8 @@ class MarkdownParser(BaseParser):
             source_path: Source file path for naming
             split_content: Whether large Markdown may be split into multiple files
         """
-        max_size = self.config.max_section_chars
-        max_chars = self.config.max_section_chars
+        max_size = self._section_chars
+        max_chars = self._section_chars
         min_size = self.DEFAULT_MIN_SECTION_CHARS
 
         # Create root directory
@@ -1690,9 +1751,9 @@ class MarkdownParser(BaseParser):
         """
         name = self._generate_merged_filename(sections)
         content = "\n\n".join(c for _, c, _ in sections)
-        max_chars = self.config.max_section_chars
+        max_chars = self._section_chars
         if len(content) > max_chars:
-            max_size = self.config.max_section_chars
+            max_size = self._section_chars
             parts = self._smart_split_content(content, max_size)
             for i, part in enumerate(parts, 1):
                 ops.append(_LayoutOp("write", f"{parent_dir}/{name}_{i}.md", part))

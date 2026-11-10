@@ -307,6 +307,9 @@ class OpenVikingService:
         from openviking.config.scope import ScopeKind
         from openviking.config.vector import AccountVectorConfigResolver
         from openviking.config.vlm import AccountVLMProvider
+        from openviking.parse.registry import (
+            register_config_consumer as register_parser_config_consumer,
+        )
         from openviking.pyagfs import AsyncAGFSClient
 
         if self._agfs_client is None:
@@ -340,6 +343,7 @@ class OpenVikingService:
             consumer=self._on_account_vector_config_change,
         )
         self._session_service.set_runtime_config_manager(manager)
+        register_parser_config_consumer(manager)
         self._vlm_resolver = AccountVLMProvider(manager)
         if self._queue_manager is not None:
             self._queue_manager.set_runtime_config_manager(manager)

@@ -40,17 +40,20 @@ class ParserConfig:
     enabled: bool = field(
         default=True,
         metadata={
-            "description": "Whether this parser is enabled; currently honored only by anydoc."
+            "description": "Whether this parser is enabled; parsing a file routed to a disabled parser fails."
         },
     )
-    max_content_length: int = field(
-        default=100000,
+    max_content_length: Optional[int] = field(
+        default=None,
         metadata={
-            "description": "Maximum content length to process, in characters. Not currently applied."
+            "description": "Characters per processing batch for text content; longer content is processed in consecutive batches so nothing is dropped. Empty processes the whole content as one batch."
         },
     )
-    encoding: str = field(
-        default="utf-8", metadata={"description": "Default file encoding. Not currently applied."}
+    encoding: Optional[str] = field(
+        default=None,
+        metadata={
+            "description": "Encoding tried first when reading text files; empty auto-detects the encoding."
+        },
     )
 
     # Smart splitting configuration
@@ -60,12 +63,12 @@ class ParserConfig:
             "description": "Deprecated: legacy option, ignored; splitting uses max_section_chars."
         },
     )  # Legacy compatibility; splitting uses max_section_chars
-    section_size_flexibility: float = field(
-        default=0.3,
+    section_size_flexibility: Optional[float] = field(
+        default=None,
         metadata={
-            "description": "Allowed section overflow ratio (0.0-1.0) to keep content coherent. Not currently applied."
+            "description": "Allowed section overflow ratio (0.0-1.0): a section may exceed max_section_chars by this share before it is split. Empty means no overflow."
         },
-    )  # Allow 30% overflow to maintain coherence
+    )
     max_section_chars: int = field(
         default=2000,
         metadata={
@@ -125,16 +128,18 @@ class ParserConfig:
         Raises:
             ValueError: If configuration is invalid
         """
-        if self.max_content_length <= 0:
+        if self.max_content_length is not None and self.max_content_length <= 0:
             raise ValueError("max_content_length must be positive")
 
-        if not self.encoding:
+        if self.encoding is not None and not self.encoding:
             raise ValueError("encoding cannot be empty")
 
         if self.max_section_size <= 0:
             raise ValueError("max_section_size must be positive")
 
-        if not 0.0 <= self.section_size_flexibility <= 1.0:
+        if self.section_size_flexibility is not None and not (
+            0.0 <= self.section_size_flexibility <= 1.0
+        ):
             raise ValueError("section_size_flexibility must be between 0.0 and 1.0")
 
         if self.max_section_chars <= 0:
@@ -437,7 +442,7 @@ class ImageConfig(ParserConfig):
     enable_vlm: bool = field(
         default=True,
         metadata={
-            "description": "Whether to use a VLM for visual understanding. Not currently applied."
+            "description": "Whether to use the VLM to understand images; false skips the image summary."
         },
     )
     ocr_lang: str = field(
@@ -445,7 +450,10 @@ class ImageConfig(ParserConfig):
         metadata={"description": "OCR language (e.g. chi_sim, eng). Not currently applied."},
     )
     vlm_model: Optional[str] = field(
-        default=None, metadata={"description": "VLM model used for images. Not currently applied."}
+        default=None,
+        metadata={
+            "description": "VLM model used to understand images; empty uses the vlm section model."
+        },
     )
     preview_max_dimension: int = field(
         default=2048,
@@ -509,7 +517,9 @@ class AudioConfig(ParserConfig):
 
     enable_transcription: bool = field(
         default=True,
-        metadata={"description": "Whether to transcribe speech to text. Not currently applied."},
+        metadata={
+            "description": "Whether to let the VLM transcribe and summarize audio; false skips audio understanding."
+        },
     )
     transcription_model: str = field(
         default="whisper-large-v3",
@@ -566,9 +576,11 @@ class VideoConfig(ParserConfig):
         default=True,
         metadata={"description": "Whether to transcribe the audio track. Not currently applied."},
     )
-    enable_vlm_description: bool = field(
-        default=False,
-        metadata={"description": "Whether to describe scenes with a VLM. Not currently applied."},
+    enable_vlm_description: Optional[bool] = field(
+        default=None,
+        metadata={
+            "description": "Whether to describe the video with the VLM; false skips video understanding. Empty describes it when the VLM supports video."
+        },
     )
     max_duration: float = field(
         default=3600.0,
@@ -613,7 +625,7 @@ class MarkdownConfig(ParserConfig):
     preserve_links: bool = field(
         default=True,
         metadata={
-            "description": "Whether to keep hyperlinks in the output. Not currently applied."
+            "description": "Whether to keep hyperlinks; false keeps only the link text (images are kept)."
         },
     )
     extract_frontmatter: bool = field(
@@ -624,12 +636,14 @@ class MarkdownConfig(ParserConfig):
     )
     include_metadata: bool = field(
         default=True,
-        metadata={"description": "Whether to include file metadata. Not currently applied."},
-    )
-    max_heading_depth: int = field(
-        default=3,
         metadata={
-            "description": "Maximum heading depth included in the structure. Not currently applied."
+            "description": "Whether to put the YAML frontmatter fields into the parse result metadata."
+        },
+    )
+    max_heading_depth: Optional[int] = field(
+        default=None,
+        metadata={
+            "description": "Deepest heading level used to split the document into sections; empty uses all levels (1-6)."
         },
     )
 
@@ -644,7 +658,7 @@ class MarkdownConfig(ParserConfig):
         super().validate()
 
         # Validate markdown-specific fields
-        if self.max_heading_depth < 1:
+        if self.max_heading_depth is not None and self.max_heading_depth < 1:
             raise ValueError("max_heading_depth must be at least 1")
 
 
@@ -679,22 +693,26 @@ class HTMLConfig(ParserConfig):
 
     extract_text_only: bool = field(
         default=False,
-        metadata={"description": "Whether to extract only text content. Not currently applied."},
+        metadata={
+            "description": "Whether to extract plain text only, without links or Markdown formatting."
+        },
     )
     preserve_structure: bool = field(
         default=True,
-        metadata={"description": "Whether to preserve HTML structure. Not currently applied."},
+        metadata={
+            "description": "Whether to keep the page heading structure; false flattens headings into plain text."
+        },
     )
     clean_html: bool = field(
         default=True,
         metadata={
-            "description": "Whether to strip HTML tags and attributes. Not currently applied."
+            "description": "Whether to strip navigation, ads and other boilerplate; false keeps all page text."
         },
     )
     extract_metadata: bool = field(
         default=True,
         metadata={
-            "description": "Whether to extract page metadata (title, description). Not currently applied."
+            "description": "Whether to add the page title from HTML metadata as the top heading."
         },
     )
 
@@ -731,17 +749,21 @@ class TextConfig(ParserConfig):
     )
     split_by_paragraphs: bool = field(
         default=True,
-        metadata={"description": "Whether to split text by paragraphs. Not currently applied."},
-    )
-    max_paragraph_length: int = field(
-        default=1000,
         metadata={
-            "description": "Maximum paragraph length before splitting. Not currently applied."
+            "description": "Whether oversized text is split at paragraph boundaries; false splits by character count."
         },
     )
-    preserve_line_breaks: bool = field(
-        default=False,
-        metadata={"description": "Whether to keep original line breaks. Not currently applied."},
+    max_paragraph_length: Optional[int] = field(
+        default=None,
+        metadata={
+            "description": "Maximum paragraph length in characters; longer paragraphs are split into pieces. Empty keeps paragraphs whole."
+        },
+    )
+    preserve_line_breaks: Optional[bool] = field(
+        default=None,
+        metadata={
+            "description": "Whether to keep line breaks inside paragraphs; false joins them with spaces. Empty keeps them."
+        },
     )
 
     def validate(self) -> None:
@@ -755,7 +777,7 @@ class TextConfig(ParserConfig):
         super().validate()
 
         # Validate text-specific fields
-        if self.max_paragraph_length <= 0:
+        if self.max_paragraph_length is not None and self.max_paragraph_length <= 0:
             raise ValueError("max_paragraph_length must be positive")
 
 

@@ -83,6 +83,12 @@ class BaseParser(ABC):
         from openviking.parse.parsers.upload_utils import detect_and_convert_encoding
 
         raw = path.read_bytes()
+        encoding = getattr(getattr(self, "config", None), "encoding", None)
+        if encoding:
+            try:
+                return raw.decode(encoding)
+            except UnicodeDecodeError:
+                pass  # Not in the configured encoding: fall back to detection.
         normalized = detect_and_convert_encoding(raw, path)
         try:
             return normalized.decode("utf-8")

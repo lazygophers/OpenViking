@@ -274,6 +274,19 @@ async def generate_image_summary(
     viking_fs = get_viking_fs()
     config = get_openviking_config()
     file_name = original_filename
+    image_config = getattr(config, "image", None)
+    if not getattr(image_config, "enable_vlm", True):
+        return {"name": file_name, "summary": ""}
+    image_model = getattr(image_config, "vlm_model", None)
+    if image_model:
+        from openviking_cli.utils.config.vlm_config import VLMConfig
+
+        # Same provider settings, image-specific model; closed after the call.
+        settings = {name: getattr(vlm, name) for name in VLMConfig.model_fields}
+        tracker = getattr(vlm, "token_tracker", None)
+        vlm = VLMConfig.model_validate({**settings, "model": image_model})
+        if tracker is not None:
+            vlm.set_token_usage_tracker(tracker)
 
     try:
         # Read image bytes
@@ -329,6 +342,9 @@ async def generate_image_summary(
             exc_info=True,
         )
         return {"name": file_name, "summary": "Image summary generation failed"}
+    finally:
+        if image_model:
+            vlm.close()
 
 
 async def generate_audio_summary(
@@ -437,6 +453,9 @@ async def _generate_media_summary(
         raise ValueError(f"{media_type.title()} summary requires an explicitly resolved VLM")
     config = get_openviking_config()
     result = {"name": original_filename, "summary": ""}
+    switch = {"audio": "enable_transcription", "video": "enable_vlm_description"}.get(media_type)
+    if switch and getattr(getattr(config, media_type, None), switch, None) is False:
+        return result
 
     viking_fs = get_viking_fs()
     stat = await viking_fs.stat(media_uri, ctx=ctx, skip_count=True)

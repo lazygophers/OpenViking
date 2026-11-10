@@ -121,15 +121,33 @@ class HTMLParser(BaseParser):
 
     def _html_to_markdown(self, html: str, base_url: str = "") -> str:
         """Convert HTML to Markdown using trafilatura."""
+        config = self.config
         html = self._preprocess_html(html)
-        content = self._extract_markdown(html, base_url or "")
-        title = self._extract_title(html, base_url or "")
+        if config.clean_html:
+            content = self._extract_markdown(
+                html, base_url or "", text_only=config.extract_text_only
+            )
+        else:
+            content = self._extract_all_text(html)
+        title = self._extract_title(html, base_url or "") if config.extract_metadata else ""
         content = self._clean_markdown(content)
+        structured = config.preserve_structure and not config.extract_text_only
+        if not structured:
+            content = re.sub(r"^#{1,6}[ \t]+", "", content, flags=re.MULTILINE)
         if not content:
             content = self._extract_noscript_notice(html)
         if title and title not in content:
-            content = f"# {title}\n\n{content}" if content else f"# {title}"
+            heading = f"# {title}" if structured else title
+            content = f"{heading}\n\n{content}" if content else heading
         return content
+
+    @staticmethod
+    def _extract_all_text(html: str) -> str:
+        """Return every text block of the page, boilerplate included."""
+        from bs4 import BeautifulSoup
+
+        soup = BeautifulSoup(html, "html.parser")
+        return soup.get_text("\n\n", strip=True)
 
     @staticmethod
     def _extract_noscript_notice(html: str) -> str:
@@ -151,8 +169,8 @@ class HTMLParser(BaseParser):
             return ""
 
     @staticmethod
-    def _extract_markdown(html: str, url: str) -> str:
-        """Extract clean Markdown body from HTML."""
+    def _extract_markdown(html: str, url: str, text_only: bool = False) -> str:
+        """Extract clean Markdown body (or plain text when ``text_only``) from HTML."""
         try:
             import trafilatura
 
@@ -160,8 +178,8 @@ class HTMLParser(BaseParser):
                 trafilatura.extract(
                     html,
                     url=url,
-                    output_format="markdown",
-                    include_links=True,
+                    output_format="txt" if text_only else "markdown",
+                    include_links=not text_only,
                     include_tables=True,
                 )
                 or ""

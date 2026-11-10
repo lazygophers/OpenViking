@@ -26,6 +26,29 @@ from openviking.parse.parsers.zip_parser import ZipParser
 from openviking_cli.utils.config.parser_config import ParserConfig
 
 
+class _DisabledParser(BaseParser):
+    """Stands in for a parser whose config section sets ``enabled: false``."""
+
+    def __init__(self, name: str, extensions: List[str]):
+        self._name = name
+        self._extensions = list(extensions)
+
+    @property
+    def supported_extensions(self) -> List[str]:
+        return self._extensions
+
+    def _fail(self):
+        raise RuntimeError(f"{self._name} parser is disabled ({self._name}.enabled is false)")
+
+    async def parse(self, source: Union[str, Path], instruction: str = "", **kwargs) -> ParseResult:
+        self._fail()
+
+    async def parse_content(
+        self, content: str, source_path: Optional[str] = None, instruction: str = "", **kwargs
+    ) -> ParseResult:
+        self._fail()
+
+
 class ParserRegistry:
     """
     Registry for document parsers, which is a singleton.
@@ -45,6 +68,14 @@ class ParserRegistry:
         """
         self._parsers: Dict[str, BaseParser] = {}
         self._extension_map: Dict[str, str] = {}
+        self.configure(parser_configs)
+
+    def configure(self, parser_configs: Optional[Dict[str, ParserConfig]]) -> None:
+        """(Re)build the core parsers from parser configurations.
+
+        Called at construction and again when a saved config changes, so the
+        same registry object serves the new settings without a restart.
+        """
         self._parser_configs = parser_configs or {}
 
         # Register core parsers
@@ -65,10 +96,13 @@ class ParserRegistry:
         self._register("directory", DirectoryParser())
 
         self._register("image", ImageParser(config=self._parser_configs.get("image")))
-        self._register("audio", AudioParser())
-        self._register("video", VideoParser())
+        self._register("audio", AudioParser(config=self._parser_configs.get("audio")))
+        self._register("video", VideoParser(config=self._parser_configs.get("video")))
 
     def _register(self, name: str, parser: BaseParser) -> None:
+        config = self._parser_configs.get(name)
+        if config is not None and not config.enabled:
+            parser = _DisabledParser(name, parser.supported_extensions)
         self._parsers[name] = parser
 
         # Map extensions to parser name
@@ -155,6 +189,31 @@ class ParserRegistry:
 # Global registry instance
 _default_registry: Optional[ParserRegistry] = None
 
+# ov.conf sections that configure a registry parser.
+PARSER_SECTIONS = frozenset(
+    {"text", "markdown", "pdf", "html", "anydoc", "image", "audio", "video", "directory"}
+)
+
+
+def _parser_configs(config) -> Dict[str, ParserConfig]:
+    return {name: getattr(config, name, None) for name in PARSER_SECTIONS}
+
+
+async def _on_parser_config_change(event) -> None:
+    if _default_registry is not None and event.new_config is not None:
+        _default_registry.configure(_parser_configs(event.new_config))
+
+
+def register_config_consumer(manager) -> None:
+    """Rebuild the default registry's parsers when a parser config section changes."""
+    from openviking.config.scope import ScopeKind
+
+    manager.add_update_consumer(
+        scope=ScopeKind.CLUSTER,
+        sections=PARSER_SECTIONS,
+        consumer=_on_parser_config_change,
+    )
+
 
 def get_registry() -> ParserRegistry:
     """Get the default parser registry."""
@@ -164,15 +223,7 @@ def get_registry() -> ParserRegistry:
         try:
             from openviking_cli.utils.config import get_openviking_config
 
-            config = get_openviking_config()
-            parser_configs = {
-                "text": config.text,
-                "markdown": config.markdown,
-                "pdf": config.pdf,
-                "html": config.html,
-                "anydoc": getattr(config, "anydoc", None),
-                "image": config.image,
-            }
+            parser_configs = _parser_configs(get_openviking_config())
         except Exception:
             parser_configs = None
         _default_registry = ParserRegistry(parser_configs=parser_configs)
