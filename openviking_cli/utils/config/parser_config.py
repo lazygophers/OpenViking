@@ -568,12 +568,16 @@ class VideoConfig(ParserConfig):
     """
 
     extract_frames: bool = field(
-        default=True,
-        metadata={"description": "Whether to extract key frames. Not currently applied."},
+        default=False,
+        metadata={
+            "description": "Extract key frames into the parse artifacts with ffmpeg. Empty keeps the previous behavior (no frame extraction). Requires ffmpeg on PATH."
+        },
     )
     frame_interval: float = field(
-        default=10.0,
-        metadata={"description": "Seconds between extracted frames. Not currently applied."},
+        default=5.0,
+        metadata={
+            "description": "Seconds between extracted frames; applies only when extract_frames is enabled. Empty defaults to 5."
+        },
     )
     enable_transcription: bool = field(
         default=True,

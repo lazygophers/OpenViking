@@ -133,3 +133,67 @@ async def test_video_max_duration_unset_allows_any_duration(tmp_path):
     result = await VideoParser(config=VideoConfig()).parse(source, parse_output_store=store)
 
     assert result.root.meta["duration"] > 0
+
+
+def _make_mp4_long(tmp_path):
+    path = tmp_path / "long.mp4"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=duration=6:size=128x96:rate=10",
+            "-pix_fmt",
+            "yuv420p",
+            "-y",
+            str(path),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return path
+
+
+@pytest.mark.asyncio
+async def test_video_extract_frames_writes_artifacts(tmp_path):
+    source = _make_mp4_long(tmp_path)
+    store = LocalParseOutputStore(str(tmp_path / "artifacts"))
+
+    result = await VideoParser(
+        config=VideoConfig(extract_frames=True, frame_interval=2.0)
+    ).parse(source, parse_output_store=store)
+
+    meta = result.root.meta
+    assert 2 <= meta["frame_count"] <= 4
+    assert meta["frame_interval"] == 2.0
+    frames = sorted((tmp_path / "artifacts").glob("**/frames/frame_*.jpg"))
+    assert len(frames) == meta["frame_count"]
+    assert frames[0].read_bytes()[:2] == b"\xff\xd8"
+
+
+@pytest.mark.asyncio
+async def test_video_extract_frames_disabled_matches_current_behavior(tmp_path):
+    source = _make_mp4(tmp_path)
+    store = LocalParseOutputStore(str(tmp_path / "artifacts"))
+
+    result = await VideoParser().parse(source, parse_output_store=store)
+
+    meta = result.root.meta
+    assert meta["duration"] > 0
+    assert "frame_count" not in meta
+    assert "frame_interval" not in meta
+    assert not list((tmp_path / "artifacts").glob("**/frames/*.jpg"))
+
+
+@pytest.mark.asyncio
+async def test_video_extract_frames_requires_ffmpeg(tmp_path):
+    source = _make_mp4(tmp_path)
+    store = LocalParseOutputStore(str(tmp_path / "artifacts"))
+
+    with patch("shutil.which", return_value=None), pytest.raises(
+        ValueError, match="ffmpeg was not found"
+    ):
+        await VideoParser(config=VideoConfig(extract_frames=True)).parse(
+            source, parse_output_store=store
+        )

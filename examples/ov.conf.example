@@ -360,8 +360,8 @@
             "extract_metadata": true
         },
         "video": {
-            "extract_frames": true,
-            "frame_interval": 10.0,
+            "extract_frames": false,
+            "frame_interval": 5.0,
             "enable_transcription": true,
             "enable_vlm_description": false,
             "max_duration": 3600.0

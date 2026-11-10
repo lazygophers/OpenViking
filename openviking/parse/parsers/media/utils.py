@@ -9,7 +9,7 @@ import re
 import shutil
 import tempfile
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from openviking.core.path_variables import CalendarVariableProvider
 from openviking.parse.parsers.constants import TYPESCRIPT_MPEG_TS_EXTENSION
@@ -39,6 +39,9 @@ MPEG_TS_PROBE_BYTES = MPEG_TS_PACKET_SIZE * MPEG_TS_PROBE_PACKETS
 MPEG_TS_SYNC_BYTE = 0x47
 _MEDIA_READ_CHUNK_BYTES = 4 * 1024 * 1024
 FFPROBE_TIMEOUT_SECONDS = 10.0
+FRAME_EXTRACTION_TIMEOUT_SECONDS = 120.0
+# Hard cap so a long video cannot explode the artifact store.
+MAX_VIDEO_FRAMES = 100
 
 
 async def ffprobe_metadata(
@@ -87,6 +90,66 @@ async def ffprobe_metadata(
     except json.JSONDecodeError as error:
         logger.warning("ffprobe produced invalid JSON for %s: %s", path, error)
         return None
+
+
+async def extract_video_frames(
+    path: Path,
+    interval: float,
+    output_dir: Path,
+    max_frames: int = MAX_VIDEO_FRAMES,
+    timeout: float = FRAME_EXTRACTION_TIMEOUT_SECONDS,
+) -> Optional[List[Path]]:
+    """Extract key frames from a video with the ffmpeg subprocess.
+
+    Runs ``ffmpeg -vf fps=1/<interval>`` writing ``frame_%04d.jpg`` files
+    into ``output_dir`` (which must already exist), capped at ``max_frames``.
+
+    Returns:
+        Sorted list of extracted frame paths, or None when ffmpeg is
+        unavailable, times out, exits non-zero, or writes no frame. Never raises.
+    """
+    if shutil.which("ffmpeg") is None:
+        logger.warning("ffmpeg not found on PATH; skipping frame extraction for %s", path)
+        return None
+    cmd = [
+        "ffmpeg",
+        "-nostdin",
+        "-v",
+        "error",
+        "-i",
+        str(path),
+        "-vf",
+        f"fps=1/{interval}",
+        "-frames:v",
+        str(max_frames),
+        "-q:v",
+        "2",
+        str(output_dir / "frame_%04d.jpg"),
+    ]
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+    except (OSError, asyncio.TimeoutError) as error:
+        logger.warning("ffmpeg frame extraction failed for %s: %s", path, error)
+        return None
+    if proc.returncode != 0:
+        stderr_text = stderr.decode(errors="replace").strip()[:200]
+        logger.warning(
+            "ffmpeg frame extraction failed for %s: exit=%s stderr=%s",
+            path,
+            proc.returncode,
+            stderr_text,
+        )
+        return None
+    frames = sorted(output_dir.glob("frame_*.jpg"))
+    if not frames:
+        logger.warning("ffmpeg frame extraction produced no frames for %s", path)
+        return None
+    return frames
 
 
 class _InvalidMediaContentError(ValueError):
