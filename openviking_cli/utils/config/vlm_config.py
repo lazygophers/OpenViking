@@ -296,6 +296,17 @@ class VLMConfig(BaseModel):
     @model_validator(mode="after")
     def validate_config(self, info: ValidationInfo):
         """Validate configuration completeness and consistency"""
+        # Local GGUF provider is planner-only and needs no API credentials.
+        if self.provider == "local":
+            if type(self) is VLMConfig:
+                raise ValueError("provider 'local' is only supported in the query_planner section")
+            if not self.model:
+                from openviking.models.query_planner.local_query_planner import (
+                    DEFAULT_LOCAL_QUERY_PLANNER_MODEL,
+                )
+
+                self.model = DEFAULT_LOCAL_QUERY_PLANNER_MODEL
+            return self
         # Validate recursive backup BEFORE normalizing credentials (which clears backup)
         self._validate_no_recursive_backup()
 
@@ -976,6 +987,25 @@ class QueryPlannerConfig(VLMConfig):
         default=None,
         description="Backup query planner configuration for failover (legacy)",
     )
+
+    model_path: Optional[str] = Field(
+        default=None,
+        description="Explicit local GGUF model path for provider='local'. Never downloaded.",
+    )
+    cache_dir: Optional[str] = Field(
+        default=None,
+        description="Local model cache directory for provider='local'.",
+    )
+
+    def get_vlm_instance(self) -> Any:
+        """Get the planner instance; provider='local' dispatches to the GGUF client."""
+        if self.provider == "local":
+            from openviking.models.query_planner.local_query_planner import (
+                LocalQueryPlannerClient,
+            )
+
+            return LocalQueryPlannerClient.from_config(self)
+        return super().get_vlm_instance()
 
 
 QueryPlannerConfig.model_rebuild()

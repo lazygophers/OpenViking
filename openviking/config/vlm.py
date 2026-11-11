@@ -266,7 +266,10 @@ class AccountVLMProvider:
 
     @staticmethod
     def _create_resource(selection: _VLMSelection) -> _VLMResource:
-        config = VLMConfig.model_validate(selection.config.model_dump(mode="python"))
+        # Preserve the config subclass (e.g. QueryPlannerConfig with
+        # provider='local'); flattening to VLMConfig would drop planner-only
+        # fields and silently disable the local provider dispatch.
+        config = type(selection.config).model_validate(selection.config.model_dump(mode="python"))
         config.set_token_usage_tracker(selection.tracker)
         return _VLMResource(selection.key, config, selection.tracker)
 

@@ -418,6 +418,88 @@ def check_rerank() -> CheckResult:
     )
 
 
+def check_query_planner() -> CheckResult:
+    """Check query_planner config; report local planner status when configured."""
+    config_path = _find_config()
+    if config_path is None:
+        return True, "not configured (falls back to vlm)", None
+
+    data = _load_config_json(config_path)
+    if data is None:
+        return True, "not configured (falls back to vlm)", None
+
+    planner = data.get("query_planner") or {}
+    if not isinstance(planner, dict) or not planner:
+        return True, "not configured (falls back to vlm)", None
+
+    from openviking_cli.utils.config.vlm_config import QueryPlannerConfig
+
+    try:
+        cfg = QueryPlannerConfig(**planner)
+    except Exception as exc:
+        return (
+            False,
+            f"Invalid query_planner config: {exc}",
+            "Fix the query_planner section in ov.conf",
+        )
+
+    provider = cfg.provider
+    if provider != "local":
+        return True, f"{provider or 'remote'}/{cfg.model}", None
+
+    model_name = cfg.model or ""
+    from openviking.models.query_planner.local_query_planner import (
+        DEFAULT_LOCAL_QUERY_PLANNER_MODEL,
+        get_local_query_planner_cache_path,
+        get_local_query_planner_spec,
+        sha256_file,
+    )
+
+    if model_name in (None, ""):
+        model_name = DEFAULT_LOCAL_QUERY_PLANNER_MODEL
+
+    try:
+        get_local_query_planner_spec(model_name)
+    except ValueError as exc:
+        return False, f"local/{model_name} (unsupported local model)", str(exc)
+
+    try:
+        importlib.import_module("llama_cpp")
+    except ImportError:
+        return (
+            False,
+            f"local/{model_name} (missing llama-cpp-python)",
+            'pip install "openviking[local-query-planner]"',
+        )
+
+    if cfg.model_path:
+        resolved = Path(cfg.model_path).expanduser()
+        if not resolved.exists():
+            return (
+                False,
+                f"local/{model_name} (model_path missing: {resolved})",
+                "Install the GGUF file or unset query_planner.model_path",
+            )
+        return True, f"local/{model_name} ({resolved})", None
+
+    cached_file = get_local_query_planner_cache_path(model_name, cfg.cache_dir)
+    if cached_file.exists():
+        expected = get_local_query_planner_spec(model_name).sha256
+        actual = sha256_file(cached_file)
+        if actual != expected:
+            return (
+                False,
+                f"local/{model_name} (sha256 mismatch at {cached_file})",
+                "Delete the file to re-download, or update query_planner.model_path",
+            )
+        return True, f"local/{model_name} ({cached_file})", None
+    return (
+        True,
+        f"local/{model_name} (will auto-download on first use)",
+        None,
+    )
+
+
 def check_vlm() -> tuple[bool, str, Optional[str]]:
     """Load VLM config and verify it's configured."""
     config_path = _find_config()
@@ -759,6 +841,7 @@ _CHECKS = [
     ("Authentication", check_authentication),
     ("Embedding", check_embedding),
     ("Rerank", check_rerank),
+    ("QueryPlanner", check_query_planner),
     ("VLM", check_vlm),
     ("Ollama", check_ollama),
     ("VikingBot", check_vikingbot),

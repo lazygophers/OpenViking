@@ -20,6 +20,10 @@ from openviking.models.rerank.local_rerank import (
     get_local_rerank_spec,
     sha256_file,
 )
+from openviking.models.query_planner.local_query_planner import (
+    DEFAULT_LOCAL_QUERY_PLANNER_MODEL,
+    LOCAL_QUERY_PLANNER_MODEL_SPECS,
+)
 from openviking_cli.doctor import (
     _probe_embedding_provider,
     check_agfs,
@@ -29,6 +33,7 @@ from openviking_cli.doctor import (
     check_native_engine,
     check_ollama,
     check_python,
+    check_query_planner,
     check_rerank,
     check_vikingbot,
     check_vlm,
@@ -1224,6 +1229,151 @@ class TestCheckRerank:
                 ),
             ):
                 ok, detail, fix = check_rerank()
+        assert ok
+        assert "auto-download on first use" in detail
+        assert fix is None
+
+
+class TestCheckQueryPlanner:
+    def _write_config(self, tmp_path: Path, planner: dict) -> Path:
+        config = tmp_path / "ov.conf"
+        config.write_text(json.dumps({"query_planner": planner}))
+        return config
+
+    def test_pass_not_configured(self, tmp_path: Path):
+        config = tmp_path / "ov.conf"
+        config.write_text(json.dumps({}))
+        with patch("openviking_cli.doctor._find_config", return_value=config):
+            ok, detail, fix = check_query_planner()
+        assert ok
+        assert detail == "not configured (falls back to vlm)"
+        assert fix is None
+
+    def test_pass_remote_provider(self, tmp_path: Path):
+        config = self._write_config(
+            tmp_path,
+            {
+                "model": "doubao-seed-1-6",
+                "api_key": "test-key",
+                "api_base": "https://example.com/v1",
+            },
+        )
+        with patch("openviking_cli.doctor._find_config", return_value=config):
+            ok, detail, fix = check_query_planner()
+        assert ok
+        assert "doubao-seed-1-6" in detail
+        assert fix is None
+
+    def test_fail_invalid_config(self, tmp_path: Path):
+        config = self._write_config(tmp_path, {"provider": "no-such-provider"})
+        with patch("openviking_cli.doctor._find_config", return_value=config):
+            ok, detail, fix = check_query_planner()
+        assert not ok
+        assert "Invalid query_planner config" in detail
+
+    def test_fail_local_missing_llama_cpp(self, tmp_path: Path):
+        config = self._write_config(tmp_path, {"provider": "local"})
+        with patch("openviking_cli.doctor._find_config", return_value=config):
+            with patch(
+                "openviking_cli.doctor.importlib.import_module",
+                side_effect=_import_fail("llama_cpp"),
+            ):
+                ok, detail, fix = check_query_planner()
+        assert not ok
+        assert "missing llama-cpp-python" in detail
+        assert "openviking[local-query-planner]" in fix
+
+    def test_fail_local_model_path_missing(self, tmp_path: Path):
+        config = self._write_config(
+            tmp_path, {"provider": "local", "model_path": str(tmp_path / "nope.gguf")}
+        )
+        with patch("openviking_cli.doctor._find_config", return_value=config):
+            with patch(
+                "openviking_cli.doctor.importlib.import_module",
+                side_effect=lambda name: (
+                    object() if name == "llama_cpp" else __import__(name)
+                ),
+            ):
+                ok, detail, fix = check_query_planner()
+        assert not ok
+        assert "model_path missing" in detail
+
+    def test_fail_local_cache_sha_mismatch(self, tmp_path: Path):
+        config = self._write_config(
+            tmp_path, {"provider": "local", "cache_dir": str(tmp_path / "cache")}
+        )
+        spec = LOCAL_QUERY_PLANNER_MODEL_SPECS[DEFAULT_LOCAL_QUERY_PLANNER_MODEL]
+        cached = tmp_path / "cache" / spec.filename
+        cached.parent.mkdir()
+        cached.write_bytes(b"corrupted")
+        real_import = __import__
+
+        with patch("openviking_cli.doctor._find_config", return_value=config):
+            with patch(
+                "openviking.models.query_planner.local_query_planner."
+                "get_local_query_planner_cache_path",
+                return_value=cached,
+            ):
+                with patch(
+                    "openviking_cli.doctor.importlib.import_module",
+                    side_effect=lambda name: (
+                        object() if name == "llama_cpp" else real_import(name)
+                    ),
+                ):
+                    ok, detail, fix = check_query_planner()
+        assert not ok
+        assert "sha256 mismatch" in detail
+
+    def test_pass_local_cache_sha_match(self, tmp_path: Path):
+        config = self._write_config(
+            tmp_path, {"provider": "local", "cache_dir": str(tmp_path / "cache")}
+        )
+        spec = LOCAL_QUERY_PLANNER_MODEL_SPECS[DEFAULT_LOCAL_QUERY_PLANNER_MODEL]
+        cached = tmp_path / "cache" / spec.filename
+        cached.parent.mkdir()
+        cached.write_bytes(b"gguf")
+        stub_spec = type(spec)(
+            model_name=spec.model_name,
+            filename=spec.filename,
+            download_url=spec.download_url,
+            sha256=sha256_file(cached),
+        )
+        with patch.dict(
+            LOCAL_QUERY_PLANNER_MODEL_SPECS,
+            {DEFAULT_LOCAL_QUERY_PLANNER_MODEL: stub_spec},
+        ):
+            with patch(
+                "openviking.models.query_planner.local_query_planner."
+                "get_local_query_planner_cache_path",
+                return_value=cached,
+            ):
+                with patch(
+                    "openviking_cli.doctor._find_config", return_value=config
+                ):
+                    with patch(
+                        "openviking_cli.doctor.importlib.import_module",
+                        side_effect=lambda name: (
+                            object() if name == "llama_cpp" else __import__(name)
+                        ),
+                    ):
+                        ok, detail, fix = check_query_planner()
+        assert ok
+        assert str(cached) in detail
+        assert fix is None
+
+    def test_pass_local_reports_download_when_cache_missing(self, tmp_path: Path):
+        config = self._write_config(
+            tmp_path, {"provider": "local", "cache_dir": str(tmp_path / "cache")}
+        )
+        real_import = __import__
+        with patch("openviking_cli.doctor._find_config", return_value=config):
+            with patch(
+                "openviking_cli.doctor.importlib.import_module",
+                side_effect=lambda name: (
+                    object() if name == "llama_cpp" else real_import(name)
+                ),
+            ):
+                ok, detail, fix = check_query_planner()
         assert ok
         assert "auto-download on first use" in detail
         assert fix is None

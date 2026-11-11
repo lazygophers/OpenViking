@@ -218,6 +218,10 @@
         "temperature": 0.0,
         "max_retries": 2
     },
+    "query_planner_local_example": {
+        "_comment": "Built-in local query planner (ov_intent_analysis_sft v7_q8 GGUF, auto-downloaded to the local model cache on first use). Omit this section to fall back to the vlm section:",
+        "provider": "local"
+    },
     "rerank": {
         "provider": "vikingdb",
         "ak": "{your-ak}",
@@ -384,10 +388,11 @@
             "extract_text_only": false,
             "preserve_structure": true,
             "clean_html": true,
-            "extract_metadata": true
+            "extract_metadata": true,
+            "detect_language": false
         },
         "text": {
-            "detect_language": true,
+            "detect_language": false,
             "split_by_paragraphs": true,
             "max_paragraph_length": 1000,
             "preserve_line_breaks": false
