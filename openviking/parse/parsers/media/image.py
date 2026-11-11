@@ -10,12 +10,14 @@ They serve as a design reference for future media parsing capabilities.
 For current document parsing (PDF, Markdown, HTML, Text), see other parser modules.
 """
 
+import asyncio
 import io
 from pathlib import Path
-from typing import List, Optional, Union
+from typing import List, Optional, Tuple, Union
 
 from PIL import Image
 
+from openviking.models.ocr import get_ocr_engine
 from openviking.parse.base import NodeType, ParseResult, ResourceNode
 from openviking.parse.output import create_parse_artifact_writer
 from openviking.parse.parsers.base_parser import BaseParser
@@ -77,6 +79,16 @@ class ImageParser(BaseParser):
     def supported_extensions(self) -> List[str]:
         """Return supported image file extensions."""
         return IMAGE_EXTENSIONS
+
+    @staticmethod
+    def _run_ocr(img: Image.Image) -> Tuple[str, int]:
+        """Run OCR on an open PIL image; return (text, recognized block count)."""
+        import numpy as np
+
+        engine = get_ocr_engine()
+        blocks = engine.recognize(np.asarray(img.convert("RGB")))
+        text = "\n".join(block_text for block_text, _score in blocks)
+        return text, len(blocks)
 
     async def parse(self, source: Union[str, Path], instruction: str = "", **kwargs) -> ParseResult:
         """
@@ -175,6 +187,12 @@ class ImageParser(BaseParser):
             large_image_result = process_large_image(
                 file_path, img, filename_prefix=stem, config=self.config
             )
+
+            # Local OCR (rapidocr); rejects the file on failure, like audio transcription.
+            ocr_text: Optional[str] = None
+            ocr_blocks = 0
+            if self.config.enable_ocr:
+                ocr_text, ocr_blocks = await asyncio.to_thread(self._run_ocr, img)
             img.close()
 
             # Create root node with metadata
@@ -255,6 +273,11 @@ class ImageParser(BaseParser):
                 else:
                     image_bytes = file_path.read_bytes()
                 await writer.write_bytes(f"{root_dir_name}/{original_filename}", image_bytes)
+
+            if ocr_text is not None:
+                await writer.write_bytes(f"{root_dir_name}/ocr.md", ocr_text.encode("utf-8"))
+                root_node.meta["ocr_text"] = ocr_text
+                root_node.meta["ocr_text_blocks"] = ocr_blocks
 
             artifact_ref = await writer.finalize(resource_rel=root_dir_name)
         except BaseException:

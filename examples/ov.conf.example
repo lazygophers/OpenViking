@@ -350,7 +350,7 @@
         "image": {
             "enable_ocr": false,
             "enable_vlm": true,
-            "ocr_lang": "eng",
+            "ocr_lang": null,
             "vlm_model": "gpt-4-vision",
             "preview_max_dimension": 2048,
             "max_file_size_mb": 10.0,

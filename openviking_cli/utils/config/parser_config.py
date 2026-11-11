@@ -427,9 +427,9 @@ class ImageConfig(ParserConfig):
     Configuration for image parsing.
 
     Attributes:
-        enable_ocr: Whether to perform OCR text extraction, not implemented
+        enable_ocr: Whether to extract text with local OCR (rapidocr)
         enable_vlm: Whether to use VLM for visual understanding
-        ocr_lang: Language for OCR (e.g., "chi_sim", "eng")
+        ocr_lang: Language for OCR (None for auto; ch/en models are built in)
         vlm_model: VLM model to use (e.g., "gpt-4-vision")
         preview_max_dimension: Maximum dimension for preview resizing (resize if larger)
         max_file_size_mb: Maximum file size before triggering large image processing
@@ -440,7 +440,9 @@ class ImageConfig(ParserConfig):
 
     enable_ocr: bool = field(
         default=False,
-        metadata={"description": "Whether to extract text with OCR. Not currently applied."},
+        metadata={
+            "description": "Whether to extract text from images with local OCR (rapidocr) into the parse artifacts. Disabled by default; enabling requires the 'ocr-rapid' extra: pip install 'openviking[ocr-rapid]'."
+        },
     )
     enable_vlm: bool = field(
         default=True,
@@ -448,9 +450,11 @@ class ImageConfig(ParserConfig):
             "description": "Whether to use the VLM to understand images; false skips the image summary."
         },
     )
-    ocr_lang: str = field(
-        default="eng",
-        metadata={"description": "OCR language (e.g. chi_sim, eng). Not currently applied."},
+    ocr_lang: Optional[str] = field(
+        default=None,
+        metadata={
+            "description": "OCR language hint for local OCR; empty auto-detects (Chinese and English are recognized by the built-in models). Applies only when enable_ocr is true."
+        },
     )
     vlm_model: Optional[str] = field(
         default=None,
@@ -496,6 +500,11 @@ class ImageConfig(ParserConfig):
         # Validate image-specific fields
         if self.preview_max_dimension <= 0:
             raise ValueError("preview_max_dimension must be positive")
+        if self.ocr_lang:
+            raise ValueError(
+                "ocr_lang supports only auto-detection (leave it empty); "
+                "the built-in rapidocr models recognize both Chinese and English"
+            )
         if self.max_file_size_mb <= 0:
             raise ValueError("max_file_size_mb must be positive")
         if self.max_tile_dimension_px <= 0:
