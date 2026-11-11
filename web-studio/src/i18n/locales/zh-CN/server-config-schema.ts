@@ -264,6 +264,7 @@ const serverConfigSchema = {
     'preserve_structure': '是否保留页面标题层级；关闭则把标题展平为普通文本。',
     'clean_html': '是否去除导航、广告等页面杂项；关闭则保留页面全部文字。',
     'extract_metadata': '是否把 HTML 元数据中的页面标题加为顶层标题。',
+    'detect_language': '是否用 fastText 检测网页语言并写入解析产物 meta（language）。默认关闭；开启需安装 lid 依赖组：pip install "openviking[lid]"。',
   },
   'image': {
     '_': '图片解析配置',
@@ -328,7 +329,7 @@ const serverConfigSchema = {
     'encoding': '读取文本文件时优先尝试的编码；留空则自动识别编码。',
     'section_size_flexibility': '允许的分段溢出比例（0.0-1.0）：分段可超出 max_section_chars 这一比例后才拆分。留空表示不允许溢出。',
     'max_section_chars': '每个分段的目标字符上限；单个超长的 Markdown 表格行可保持完整。',
-    'detect_language': '是否自动检测文本语言。当前未生效。',
+    'detect_language': '是否用 fastText 检测文本语言并写入解析产物 meta（language）。默认关闭；开启需安装 lid 依赖组：pip install "openviking[lid]"。',
     'split_by_paragraphs': '超长文本是否按段落边界拆分；关闭则按字符数拆分。',
     'max_paragraph_length': '段落最大长度（字符）；更长的段落拆成多段。留空则保持段落完整。',
     'preserve_line_breaks': '是否保留段落内的换行；关闭则用空格连接。留空则保留。',

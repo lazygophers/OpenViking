@@ -741,6 +741,12 @@ class HTMLConfig(ParserConfig):
             "description": "Whether to add the page title from HTML metadata as the top heading."
         },
     )
+    detect_language: bool = field(
+        default=False,
+        metadata={
+            "description": "Whether to detect the page language with fastText and write it into the parse artifacts meta (language). Disabled by default; enabling requires the 'lid' extra: pip install 'openviking[lid]'."
+        },
+    )
 
     def validate(self) -> None:
         """
@@ -768,9 +774,9 @@ class TextConfig(ParserConfig):
     """
 
     detect_language: bool = field(
-        default=True,
+        default=False,
         metadata={
-            "description": "Whether to detect the text language automatically. Not currently applied."
+            "description": "Whether to detect the text language with fastText and write it into the parse artifacts meta (language). Disabled by default; enabling requires the 'lid' extra: pip install 'openviking[lid]'."
         },
     )
     split_by_paragraphs: bool = field(

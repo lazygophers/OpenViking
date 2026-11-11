@@ -444,6 +444,7 @@ const serverConfigSchema = {
     'preserve_structure': 'Whether to keep the page heading structure; false flattens headings into plain text.',
     'clean_html': 'Whether to strip navigation, ads and other boilerplate; false keeps all page text.',
     'extract_metadata': 'Whether to add the page title from HTML metadata as the top heading.',
+    'detect_language': 'Whether to detect the page language with fastText and write it into the parse artifacts meta (language). Disabled by default; enabling requires the \'lid\' extra: pip install \'openviking[lid]\'.',
   },
   'text': {
     '_': 'Text parsing configuration',
@@ -452,7 +453,7 @@ const serverConfigSchema = {
     'encoding': 'Encoding tried first when reading text files; empty auto-detects the encoding.',
     'section_size_flexibility': 'Allowed section overflow ratio (0.0-1.0): a section may exceed max_section_chars by this share before it is split. Empty means no overflow.',
     'max_section_chars': 'Target character limit per section; a single oversized Markdown table row may stay intact.',
-    'detect_language': 'Whether to detect the text language automatically. Not currently applied.',
+    'detect_language': 'Whether to detect the text language with fastText and write it into the parse artifacts meta (language). Disabled by default; enabling requires the \'lid\' extra: pip install \'openviking[lid]\'.',
     'split_by_paragraphs': 'Whether oversized text is split at paragraph boundaries; false splits by character count.',
     'max_paragraph_length': 'Maximum paragraph length in characters; longer paragraphs are split into pieces. Empty keeps paragraphs whole.',
     'preserve_line_breaks': 'Whether to keep line breaks inside paragraphs; false joins them with spaces. Empty keeps them.',

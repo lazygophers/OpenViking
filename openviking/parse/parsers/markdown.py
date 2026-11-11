@@ -325,6 +325,13 @@ class MarkdownParser(BaseParser):
                 **layout_kwargs,
             )
 
+            # Optional language identification; runs once per real parse (the
+            # link-rewrite probes bypass parse_content).
+            if getattr(self.config, "detect_language", False):
+                from openviking.models.lid import detect_language
+
+                layout.meta["language"] = detect_language(content)
+
             import_root = kwargs.get("link_rewrite_root")
             rewrite_ctx = None
             if kwargs.get("enable_link_rewrite", False) and source_path and import_root:
