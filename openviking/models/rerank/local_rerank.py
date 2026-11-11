@@ -32,11 +32,9 @@ _RERANK_PAIR_SEPARATOR = "</s></s>"
 
 DEFAULT_LOCAL_RERANK_MODEL = "bge-reranker-base"
 
-# Placeholder URL until ticket 08 publishes the GGUF as a lazygophers/OpenViking
-# GitHub Release asset; update download_url then.
-_RELEASE_URL_PLACEHOLDER = (
+_RELEASE_DOWNLOAD_URL = (
     "https://github.com/lazygophers/OpenViking/releases/download/"
-    "models-v1/bge-reranker-base-Q8_0.gguf"
+    "bge-reranker-base-q8_0/bge-reranker-base-Q8_0.gguf"
 )
 
 
@@ -52,7 +50,7 @@ LOCAL_RERANK_MODEL_SPECS: Dict[str, LocalRerankModelSpec] = {
     DEFAULT_LOCAL_RERANK_MODEL: LocalRerankModelSpec(
         model_name=DEFAULT_LOCAL_RERANK_MODEL,
         filename="bge-reranker-base-Q8_0.gguf",
-        download_url=_RELEASE_URL_PLACEHOLDER,
+        download_url=_RELEASE_DOWNLOAD_URL,
         sha256="13694e8f18de540b31d63af4bfb7fa342ff184eec016736afa0930ffa89de735",
     )
 }
