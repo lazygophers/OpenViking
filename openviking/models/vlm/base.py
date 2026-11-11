@@ -361,7 +361,15 @@ class VLMBase(ABC):
     def _extract_content_from_response(self, response) -> str:
         if isinstance(response, str):
             return response
-        return response.choices[0].message.content or ""
+        choices = getattr(response, "choices", None)
+        if not choices:
+            from openviking.models.model_error import ModelError, ModelErrorKind
+
+            raise ModelError(
+                ModelErrorKind.TRANSIENT_SERVICE_ERROR,
+                "model returned an empty response (no choices)",
+            )
+        return choices[0].message.content or ""
 
 
 class VLMFactory:

@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from openviking.models.model_error import model_error_boundary
+from openviking.models.model_error import ModelError, ModelErrorKind, model_error_boundary
 from openviking.models.network import (
     create_optional_async_httpx_client,
     create_optional_sync_httpx_client,
@@ -261,7 +261,15 @@ class OpenAIVLM(VLMBase):
         if isinstance(response, str):
             return VLMResponse(content=response) if has_tools else response
 
-        choice = response.choices[0]
+        # Some OpenAI-compatible backends return choices=None on transient upstream failures;
+        # raise as retryable ModelError instead of crashing with TypeError.
+        choices = getattr(response, "choices", None)
+        if not choices:
+            raise ModelError(
+                ModelErrorKind.TRANSIENT_SERVICE_ERROR,
+                "model returned an empty response (no choices)",
+            )
+        choice = choices[0]
         message = choice.message
         tracer.info(f"result={message.content}")
         if has_tools:
