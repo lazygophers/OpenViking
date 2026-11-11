@@ -6,7 +6,7 @@ OpenViking uses a JSON configuration file (`~/.openviking/ov.conf`) for settings
 
 Use this page when configuring the server. To connect to an existing server, follow [CLI Setup](../getting-started/05-cli-setup.md); clients do not need model or storage settings.
 
-For a first setup, use the wizard below. For an existing installation, find the relevant section and merge its fields into your JSON configuration; do not replace the whole file with a partial example. Editing `ov.conf` requires a restart. The limited runtime update surface is described below.
+For a first setup, use the wizard below. For an existing installation, find the relevant section and merge its fields into your JSON configuration; do not replace the whole file with a partial example. The server watches `ov.conf` and hot-reloads changes; only fields marked as restart-required take effect after a restart. See [Reload boundary](#reload-boundary) below. The limited runtime update surface is described below.
 
 For a first-time setup, the recommended flow is:
 
@@ -92,7 +92,7 @@ Each credential can specify its own provider, model and connection fields; an om
 
 OpenViking configuration has two layers:
 
-- **Startup configuration** is read from `ov.conf`. It defines the process baseline and the runtime configuration source. Changing it requires a service restart; the runtime configuration API never rewrites `ov.conf`.
+- **Startup configuration** is read from `ov.conf`. It defines the process baseline and the runtime configuration source. The server hot-reloads `ov.conf` edits (restart-required fields excepted; see [Reload boundary](#reload-boundary) below); the runtime configuration API never rewrites `ov.conf`.
 - **Runtime settings** are stored independently at Cluster and Account scope by the configured runtime configuration source. They can be read and updated through the Admin API.
 
 Only fields explicitly declared as runtime fields are exposed by the runtime configuration API. The current update surface is:
@@ -1024,6 +1024,18 @@ For `ollama/guoxuter/ov_intent_analysis_sft:v7_q8` (and `v4_q8`), OpenViking aut
 
 This lets a smaller model handle retrieval planning while a stronger `vlm` handles semantic extraction, memory extraction, and multimodal processing. Measure latency with your model, hardware, and request load.
 
+Without Ollama, use the built-in local model: `provider: "local"` runs the built-in ov_intent_analysis_sft v7_q8 GGUF model, downloaded automatically to the local model cache on first use:
+
+```json
+{
+  "query_planner": {
+    "provider": "local"
+  }
+}
+```
+
+The optional `model_path` points directly at a local GGUF file (skipping the download), and `cache_dir` overrides the cache directory. `provider: "local"` is only valid in the `query_planner` section; if `query_planner` is omitted, OpenViking still falls back to `vlm`.
+
 ### feishu
 
 Configuration for Feishu/Lark cloud document parsing. See [Resources](../api/02-resources.md) for supported URL patterns.
@@ -1158,7 +1170,7 @@ encryption behavior for custom configuration sources.
 ### rerank
 
 Reranking model for search result refinement. Supports VikingDB (Volcengine), Cohere,
-OpenAI-compatible APIs, LiteLLM, and Jev.
+OpenAI-compatible APIs, LiteLLM, Jev, and the built-in local model.
 
 **Volcengine (VikingDB):**
 
@@ -1189,6 +1201,19 @@ OpenAI-compatible APIs, LiteLLM, and Jev.
   }
 }
 ```
+
+**Built-in local model:**
+
+```json
+{
+  "rerank": {
+    "provider": "local",
+    "threshold": 0.1
+  }
+}
+```
+
+`provider: "local"` uses the built-in bge-reranker-base GGUF model, downloaded automatically to the local model cache on first use; no API credentials are required. The optional `model_path` points directly at a local GGUF file (skipping the download), and `cache_dir` overrides the cache directory.
 
 **Jev (TypeSafe System One) provider:**
 
@@ -1290,6 +1315,7 @@ using Choice through MCP.
 - `openai`: OpenAI-compatible Rerank API
 - `litellm`: LiteLLM Rerank API
 - `jev`: Jev (TypeSafe System One) structured-decision API with Choice comparison and independent Noul scoring
+- `local`: built-in local rerank model (bge-reranker-base GGUF, downloaded automatically on first use)
 
 If rerank is not configured, search uses vector similarity only.
 
@@ -1943,12 +1969,14 @@ When config files are at the default path, OpenViking loads them automatically â
 
 ### Reload boundary
 
-The server reads `ov.conf` during process startup and does not watch the file
-for changes. Editing `embedding`, `vlm`, `rerank`, `retrieval`, `storage`, or
-`server` settings requires restarting the OpenViking server. Queue work that is
-already running is not migrated to the new configuration, so use the normal
-service-manager restart procedure and verify with `openviking-server doctor`
-after the process comes back.
+The server watches `ov.conf` and hot-reloads changes by default: a polling watcher checks the file every 1 second and triggers one reload after the content hash stays stable for 0.5 seconds. Reloads are validated with the same rules as startup, including environment-variable expansion and CLI overrides.
+
+- **Hot-reload by default**: after validation passes, every field not marked as restart-required takes effect immediately, without a restart.
+- **Restart-required fields**: fields carrying the `x-restart-required` schema flag keep their startup values until the server restarts. Two ways to identify them: the config schema lists them with `x-restart-required: true`, and the Studio server-configuration page shows a "restart required" badge next to each one. After a reload, fields that have not taken effect are listed under "These settings take effect after a server restart:", with a "Restart service" button.
+- **Invalid file edits**: when a reload fails validation, the running configuration stays unchanged and the file is not reverted; the Studio server-configuration page shows a "The configuration file is invalid and was not applied:" error banner. Fixing the file triggers a reload automatically.
+- **Consumer failures**: the reload result lists components that failed to apply the new settings in `failed_consumers` (name and error), shown in Studio as "Some components failed to apply the new settings:"; fields that were already applied are not rolled back.
+
+For restart-required changes, restart with the deployment environment's normal service manager (or the Studio "Restart service" button) and run `openviking-server doctor` after the process comes back.
 
 `ovcli.conf` is client-side configuration. A new `ov` command or newly created
 HTTP client reads the current file; an already-running client or plugin may keep
@@ -2301,7 +2329,7 @@ Omitting `auth_mode` (or setting it to `null`) selects `api_key` when a non-empt
 
 Explicit `auth_mode: "api_key"` requires a non-empty `root_api_key`, including on localhost; without it, startup fails instead of falling back to development mode. Use the root key with the Admin API to create accounts and user/admin keys; use those tenant-bound keys for data access. `trusted` mode accepts account/user identity headers from a trusted gateway and does not require user-key provisioning first. Its root key is required for startup and every authenticated request, including on localhost. For role resolution, OIDC/LDAP setup, and gateway requirements, see [Authentication](04-authentication.md).
 
-`user_config_defaults` provides deployment defaults for add targets and memory extraction. For add operations, explicit request targets still win: `add_resource.to` / `add_resource.parent` take precedence over user defaults, and `add_skill.target_uri` takes precedence over user defaults. Memory policy precedence is Session policy > User `settings/user_config.json` policy > `server.user_config_defaults.memory_policy` > kernel default. `server.agent_evolution.enabled` supplies the startup default. Runtime resolution is Account override > Cluster runtime override > that startup value. Use the Admin settings APIs for changes without restarting; editing `ov.conf` directly takes effect after restart.
+`user_config_defaults` provides deployment defaults for add targets and memory extraction. For add operations, explicit request targets still win: `add_resource.to` / `add_resource.parent` take precedence over user defaults, and `add_skill.target_uri` takes precedence over user defaults. Memory policy precedence is Session policy > User `settings/user_config.json` policy > `server.user_config_defaults.memory_policy` > kernel default. `server.agent_evolution.enabled` supplies the startup default. Runtime resolution is Account override > Cluster runtime override > that startup value. Use the Admin settings APIs for changes without restarting; editing `ov.conf` directly hot-reloads, and restart-required fields take effect after a restart (see [Reload boundary](#reload-boundary) above).
 
 Supported add target URIs:
 
@@ -2579,7 +2607,7 @@ This illustrates the main sections, not a complete runnable configuration or JSO
     "extra_request_body": {}
   },
   "rerank": {
-    "provider": "vikingdb|cohere|openai|litellm|jev",
+    "provider": "vikingdb|cohere|openai|litellm|jev|local",
     "api_key": "string",
     "model": "string",
     "api_base": "string",

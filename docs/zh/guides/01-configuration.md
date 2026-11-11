@@ -6,7 +6,7 @@ OpenViking 使用 JSON 配置文件（`ov.conf`）进行设置。配置文件支
 
 本页供配置服务端时查阅。只连接已有服务端时，使用 [CLI 配置指南](../getting-started/05-cli-setup.md)，无需在客户端配置模型或存储。
 
-首次配置可以运行下面的向导。已有配置时，按要调整的能力查找对应段落，将示例字段合并到现有 JSON 对象中；不要用一个局部示例覆盖整份文件。修改 `ov.conf` 后需重启服务，运行时可修改的少数字段见下文。
+首次配置可以运行下面的向导。已有配置时，按要调整的能力查找对应段落，将示例字段合并到现有 JSON 对象中；不要用一个局部示例覆盖整份文件。服务端会监听 `ov.conf` 变化并热更新；少数标记需重启的字段在重启后生效，详见下文[配置重载边界](#配置重载边界)。
 
 首次配置推荐优先使用：
 
@@ -92,7 +92,7 @@ Redis 命名空间。OTel 的 `service_name` 显式配置时保持原值，省�
 
 OpenViking 的配置分为两个层级：
 
-- **启动配置**从 `ov.conf` 读取，用于定义进程基线和运行时配置源。修改后需要重启服务；运行时配置接口不会改写 `ov.conf`。
+- **启动配置**从 `ov.conf` 读取，用于定义进程基线和运行时配置源。服务端会热更新 `ov.conf` 修改（需重启字段除外，见下文[配置重载边界](#配置重载边界)）；运行时配置接口不会改写 `ov.conf`。
 - **运行时配置**由配置源按 Cluster 和 Account 作用域分别持久化，可以通过 Admin API 修改。
 
 只有显式声明为运行时字段的配置，才会暴露在运行时配置 API 中。当前可修改范围如下：
@@ -1013,6 +1013,18 @@ ollama pull guoxuter/ov_intent_analysis_sft:v7_q8
 
 这样可以用小模型承担检索规划，同时保留更强的 `vlm` 处理语义提取、记忆提取和多模态内容。延迟需按模型、硬件和请求负载测量。
 
+不依赖 Ollama 时，可使用内置本地模型：`provider: "local"` 使用内置的 ov_intent_analysis_sft v7_q8 GGUF 模型，首次使用时自动下载到本地模型缓存：
+
+```json
+{
+  "query_planner": {
+    "provider": "local"
+  }
+}
+```
+
+可选 `model_path` 直接指向本地 GGUF 文件（设置后不再下载），`cache_dir` 自定义缓存目录。`provider: "local"` 仅在 `query_planner` 节有效；未配置 `query_planner` 时仍回退到 `vlm`。
+
 
 ### feishu
 
@@ -1168,7 +1180,7 @@ Account 已配置时，远端认证失败不会回退到 Cluster Key。普通 ad
 ### rerank
 
 用于搜索结果精排的 Rerank 模型。支持 VikingDB（火山引擎）、Cohere、OpenAI
-兼容接口、LiteLLM 和 Jev。
+兼容接口、LiteLLM、Jev 和内置本地模型。
 
 **火山引擎 (VikingDB):**
 
@@ -1199,6 +1211,19 @@ Account 已配置时，远端认证失败不会回退到 Cluster Key。普通 ad
   }
 }
 ```
+
+**内置本地模型:**
+
+```json
+{
+  "rerank": {
+    "provider": "local",
+    "threshold": 0.1
+  }
+}
+```
+
+`provider: "local"` 使用内置的 bge-reranker-base GGUF 模型，首次使用时自动下载到本地模型缓存，无需 API 凭据。可选 `model_path` 直接指向本地 GGUF 文件（设置后不再下载），`cache_dir` 自定义缓存目录。
 
 **Jev (TypeSafe System One) 提供方:**
 
@@ -1296,6 +1321,7 @@ Choice 不受这个 Noul 专用开关影响，始终将全部候选放入共享 
 - `openai`: OpenAI 兼容的 Rerank 接口
 - `litellm`: LiteLLM Rerank 接口
 - `jev`: Jev (TypeSafe System One) 结构化判定接口，支持 Choice 横向比较和 Noul 独立评分
+- `local`: 内置本地 rerank 模型（bge-reranker-base GGUF，首次使用自动下载）
 
 如果未配置 Rerank，搜索仅使用向量相似度。
 
@@ -1925,10 +1951,14 @@ OpenViking 使用两个配置文件：
 
 ### 配置重载边界
 
-服务端只在进程启动时读取 `ov.conf`，不会监听文件变化。修改 `embedding`、
-`vlm`、`rerank`、`retrieval`、`storage` 或 `server` 配置后，需要重启
-OpenViking 服务。已经运行中的队列任务不会自动迁移到新配置；请使用部署环境
-原有的服务管理方式重启，并在服务恢复后运行 `openviking-server doctor` 验证。
+服务端默认监听 `ov.conf` 文件变化并热更新：文件监听每 1 秒轮询一次，内容哈希稳定 0.5 秒后触发一次重载；重载按与启动相同的规则校验整份文件（含环境变量展开和 CLI 覆盖）。
+
+- **默认可热更新**：校验通过后，未标记需重启的字段立即生效，无需重启。
+- **需重启字段**：带 `x-restart-required` schema 标记的字段在重启前保持启动值。查看方式：配置 schema 中 `x-restart-required: true` 的字段；或 Studio 服务端配置页中带「需重启」徽章的字段。重载后，未生效的字段列在「以下配置需重启服务后生效：」提示中，页面提供「重启服务」按钮。
+- **文件写错**：重载校验失败时，运行中的配置保持不变，文件也不会被改回旧值；Studio 服务端配置页顶部显示「配置文件无效，改动未生效：」错误横幅，修正文件后会自动重载。
+- **组件应用失败**：重载结果中的 `failed_consumers` 列出未能应用新配置的组件及错误，Studio 显示「以下组件未能应用新配置：」；已生效的字段不回滚。
+
+需重启的变更用部署环境原有的服务管理方式重启（或 Studio 的「重启服务」按钮），并在服务恢复后运行 `openviking-server doctor` 验证。
 
 `ovcli.conf` 属于客户端配置。新的 `ov` 命令或新建的 HTTP client 会读取当前
 文件；已经运行中的 client 或插件可能继续使用构造时加载的连接与凭据，修改后
@@ -2269,7 +2299,7 @@ Redis 连接和命令超时分别通过 `cache.params.connect_timeout_ms` 和
 
 显式设置 `auth_mode: "api_key"` 时，包括 localhost 在内都必须提供非空 `root_api_key`；缺少该 key 会导致启动失败，不会回退到开发模式。使用 root key 调用 Admin API 创建 account 和 user/admin key，数据访问使用这些绑定租户身份的 key。`trusted` 模式接受可信网关注入的 account/user 身份头，无需预先创建 user key；其 root key 在启动和每个认证请求中均必填，包括 localhost。角色解析、OIDC/LDAP 配置与网关要求参见 [身份认证](04-authentication.md)。
 
-`user_config_defaults` 提供添加目标和记忆抽取的部署级默认配置。添加操作中，显式请求目标仍然优先：`add_resource.to` / `add_resource.parent` 优先于用户默认值，`add_skill.target_uri` 优先于用户默认值。记忆策略优先级为 Session 策略 > User `settings/user_config.json` 策略 > `server.user_config_defaults.memory_policy` > 内核默认策略。`server.agent_evolution.enabled` 提供启动默认值，运行时优先级为 Account 覆盖 > Cluster 运行时覆盖 > 启动值。无需重启的修改应使用 Admin settings 接口；直接编辑 `ov.conf` 需要重启后生效。
+`user_config_defaults` 提供添加目标和记忆抽取的部署级默认配置。添加操作中，显式请求目标仍然优先：`add_resource.to` / `add_resource.parent` 优先于用户默认值，`add_skill.target_uri` 优先于用户默认值。记忆策略优先级为 Session 策略 > User `settings/user_config.json` 策略 > `server.user_config_defaults.memory_policy` > 内核默认策略。`server.agent_evolution.enabled` 提供启动默认值，运行时优先级为 Account 覆盖 > Cluster 运行时覆盖 > 启动值。无需重启的修改应使用 Admin settings 接口；直接编辑 `ov.conf` 会热更新，标记需重启的字段在重启后生效（见上文[配置重载边界](#配置重载边界)）。
 
 支持的 add target URI：
 
@@ -2545,7 +2575,7 @@ Task 记录文件位于所属账号的系统目录：
     "extra_request_body": {}
   },
   "rerank": {
-    "provider": "vikingdb|cohere|openai|litellm|jev",
+    "provider": "vikingdb|cohere|openai|litellm|jev|local",
     "api_key": "string",
     "model": "string",
     "api_base": "string",
