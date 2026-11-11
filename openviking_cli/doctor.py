@@ -339,6 +339,85 @@ def check_embedding() -> tuple[bool, str, Optional[str]]:
     return _probe_embedding_provider(embedding, dense)
 
 
+def check_rerank() -> CheckResult:
+    """Check rerank config; report local rerank model status when configured."""
+    config_path = _find_config()
+    if config_path is None:
+        return True, "not configured", None
+
+    data = _load_config_json(config_path)
+    if data is None:
+        return True, "not configured", None
+
+    rerank = data.get("rerank") or {}
+    if not isinstance(rerank, dict) or not rerank:
+        return True, "not configured", None
+
+    from openviking_cli.utils.config.rerank_config import RerankConfig
+
+    try:
+        cfg = RerankConfig(**rerank)
+    except Exception as exc:
+        return False, f"Invalid rerank config: {exc}", "Fix the rerank section in ov.conf"
+
+    provider = cfg._effective_provider()
+    if provider != "local":
+        return True, f"{provider}/{cfg.model_name}", None
+
+    from openviking.models.rerank.local_rerank import DEFAULT_LOCAL_RERANK_MODEL
+
+    model_name = cfg.model_name
+    if model_name in (None, "", "doubao-seed-rerank"):
+        model_name = DEFAULT_LOCAL_RERANK_MODEL
+
+    try:
+        from openviking.models.rerank.local_rerank import (
+            get_local_rerank_cache_path,
+            get_local_rerank_spec,
+            sha256_file,
+        )
+
+        get_local_rerank_spec(model_name)
+    except ValueError as exc:
+        return False, f"local/{cfg.model_name} (unsupported local model)", str(exc)
+
+    try:
+        importlib.import_module("llama_cpp")
+    except ImportError:
+        return (
+            False,
+            f"local/{cfg.model_name} (missing llama-cpp-python)",
+            'pip install "openviking[local-rerank]"',
+        )
+
+    if cfg.model_path:
+        resolved = Path(cfg.model_path).expanduser()
+        if not resolved.exists():
+            return (
+                False,
+                f"local/{model_name} (model_path missing)",
+                f"Download the GGUF model to {resolved} or update rerank.model_path",
+            )
+        return True, f"local/{model_name} ({resolved})", None
+
+    cached_file = get_local_rerank_cache_path(model_name, cfg.cache_dir)
+    if cached_file.exists():
+        expected = get_local_rerank_spec(model_name).sha256
+        actual = sha256_file(cached_file)
+        if actual != expected:
+            return (
+                False,
+                f"local/{model_name} (sha256 mismatch at {cached_file})",
+                "Delete the file to re-download, or update rerank.model_path",
+            )
+        return True, f"local/{model_name} ({cached_file})", None
+    return (
+        True,
+        f"local/{model_name} (will auto-download on first use)",
+        None,
+    )
+
+
 def check_vlm() -> tuple[bool, str, Optional[str]]:
     """Load VLM config and verify it's configured."""
     config_path = _find_config()
@@ -679,6 +758,7 @@ _CHECKS = [
     ("AGFS", check_agfs),
     ("Authentication", check_authentication),
     ("Embedding", check_embedding),
+    ("Rerank", check_rerank),
     ("VLM", check_vlm),
     ("Ollama", check_ollama),
     ("VikingBot", check_vikingbot),

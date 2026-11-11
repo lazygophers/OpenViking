@@ -243,6 +243,11 @@ class RerankClient(RerankBase):
 
             return JevRerankClient.from_config(config)
 
+        if provider == "local":
+            from openviking.models.rerank.local_rerank import LocalRerankClient
+
+            return LocalRerankClient.from_config(config)
+
         return cls(
             ak=config.ak,
             sk=config.sk,

@@ -10,7 +10,7 @@ class RerankConfig(BaseModel):
 
     provider: Optional[str] = Field(
         default=None,
-        description="Rerank provider: 'vikingdb', 'cohere', 'openai', 'litellm', or 'jev'. Auto-detected from config if omitted.",
+        description="Rerank provider: 'vikingdb', 'cohere', 'openai', 'litellm', 'jev', or 'local'. Auto-detected from config if omitted (local must be set explicitly).",
     )
 
     # VikingDB fields
@@ -45,6 +45,15 @@ class RerankConfig(BaseModel):
 
     extra_headers: Optional[Dict[str, str]] = Field(
         default=None, description="Extra HTTP headers for OpenAI-compatible providers"
+    )
+
+    model_path: Optional[str] = Field(
+        default=None,
+        description="Explicit local GGUF model path for provider='local'. Never downloaded.",
+    )
+    cache_dir: Optional[str] = Field(
+        default=None,
+        description="Local model cache directory for provider='local'.",
     )
 
     timeout: float = Field(
@@ -107,10 +116,11 @@ class RerankConfig(BaseModel):
             "openai",
             "litellm",
             "jev",
+            "local",
         ]:
             raise ValueError(
                 "Rerank provider must be one of "
-                "['vikingdb', 'cohere', 'openai', 'litellm', 'jev'], got "
+                "['vikingdb', 'cohere', 'openai', 'litellm', 'jev', 'local'], got "
                 f"'{provider}'"
             )
         if provider == "openai":
@@ -133,6 +143,8 @@ class RerankConfig(BaseModel):
     def is_available(self) -> bool:
         """Check if rerank is configured."""
         p = self._effective_provider()
+        if p == "local":
+            return True
         if p in ("cohere", "jev"):
             return self.api_key is not None
         if p == "openai":

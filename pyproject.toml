@@ -218,6 +218,9 @@ benchmark = [
 local-embed = [
     "llama-cpp-python>=0.3.0",
 ]
+local-rerank = [
+    "llama-cpp-python>=0.3.0",
+]
 asr = [
     "faster-whisper>=1.2,<2",
     # faster-whisper 1.2.x calls av.open(..., metadata_errors=...), removed in PyAV 19.

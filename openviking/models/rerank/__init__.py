@@ -9,12 +9,14 @@ Provides rerank functionality for hierarchical retrieval with multiple provider 
 - litellm: LiteLLM rerank (supports multiple providers)
 - openai: OpenAI-compatible rerank API
 - jev: Jev (TypeSafe System One) rerank
+- local: built-in local GGUF rerank (bge-reranker-base via llama-cpp-python)
 """
 
 from openviking.models.rerank.base import RerankBase
 from openviking.models.rerank.cohere_rerank import CohereRerankClient
 from openviking.models.rerank.jev_rerank import JevRerankClient
 from openviking.models.rerank.litellm_rerank import LiteLLMRerankClient
+from openviking.models.rerank.local_rerank import LocalRerankClient
 from openviking.models.rerank.openai_rerank import OpenAIRerankClient
 from openviking.models.rerank.volcengine_rerank import RerankClient
 
@@ -24,5 +26,6 @@ __all__ = [
     "CohereRerankClient",
     "JevRerankClient",
     "LiteLLMRerankClient",
+    "LocalRerankClient",
     "OpenAIRerankClient",
 ]

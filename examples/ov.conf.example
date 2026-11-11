@@ -235,6 +235,11 @@
         "model": "qwen3-rerank",
         "threshold": 0.1
     },
+    "rerank_local_example": {
+        "_comment": "Built-in local rerank (bge-reranker-base GGUF, auto-downloaded to the local model cache on first use):",
+        "provider": "local",
+        "threshold": 0.1
+    },
     "rerank_jev_example": {
         "_comment": "For direct Jev access through the TypeSafe System One API:",
         "provider": "jev",
