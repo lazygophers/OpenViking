@@ -37,12 +37,23 @@ class AddResourceQueueWorkerConfig(QueueWorkerConfig):
 class QueueWorkersConfig(BaseModel):
     """Runtime limits for QueueFS consumers."""
 
-    external_parse: QueueWorkerConfig = Field(default_factory=QueueWorkerConfig)
-    add_resource: AddResourceQueueWorkerConfig = Field(default_factory=AddResourceQueueWorkerConfig)
-    reindex: QueueWorkerConfig = Field(default_factory=QueueWorkerConfig)
+    external_parse: QueueWorkerConfig = Field(
+        default_factory=QueueWorkerConfig,
+        description="Concurrency for ExternalParse queue tasks (add-resource jobs delegated to the external parser API).",
+    )
+    add_resource: AddResourceQueueWorkerConfig = Field(
+        default_factory=AddResourceQueueWorkerConfig,
+        description="Concurrency for AddResource queue tasks (files ingested by the built-in parse pipeline).",
+    )
+    reindex: QueueWorkerConfig = Field(
+        default_factory=QueueWorkerConfig,
+        description="Concurrency for Reindex queue tasks (durable admin reindex requests over existing resources).",
+    )
     session_commit: QueueWorkerConfig = Field(
-        default_factory=lambda: QueueWorkerConfig(max_concurrent=8)
+        default_factory=lambda: QueueWorkerConfig(max_concurrent=8),
+        description="Concurrency for SessionCommit queue tasks (restart-safe session Phase-2 commit).",
     )
     external_task: QueueWorkerConfig = Field(
-        default_factory=lambda: QueueWorkerConfig(max_concurrent=10)
+        default_factory=lambda: QueueWorkerConfig(max_concurrent=10),
+        description="Concurrency for ExternalTask queue tasks (durable async tasks owned by external services).",
     )

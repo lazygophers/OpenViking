@@ -454,7 +454,9 @@ class OpenVikingConfig(BaseModel):
     )
 
     gateway: EmbeddedGatewayConfig = Field(
-        json_schema_extra=RESTART_REQUIRED, default_factory=EmbeddedGatewayConfig
+        json_schema_extra=RESTART_REQUIRED,
+        default_factory=EmbeddedGatewayConfig,
+        description="OpenViking Gateway embedded in the server process",
     )
 
     enable_watch_scheduler: bool = Field(
