@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next'
 import type { ModelConfig } from '#/features/admin/server-configuration/lib/config-file-api'
 import { object } from '#/features/admin/server-configuration/lib/config-file-api'
+import { LocalModelStatusCard } from '#/features/admin/server-configuration/components/model-discovery'
 import { PLAIN_INPUT_PROPS } from '#/shared/lib/form-input'
 import { Badge } from '#/shared/ui/badge'
 import { Button } from '#/shared/ui/button'
@@ -23,6 +24,8 @@ import { useTranslation } from 'react-i18next'
 export type ConfigSchema = Record<string, any>
 const MASK = '********'
 const MODEL_TAB_KINDS = ['vlm', 'embedding']
+// Sections whose local provider gets the built-in model status card.
+const LOCAL_MODEL_SECTIONS = ['rerank', 'query_planner']
 // Backend JSON Schema flags. `x-restart-required` marks ov.conf fields that only
 // apply after a server restart; `x-deprecated` marks retired fields that the form
 // keeps visible with a badge instead of hiding.
@@ -854,6 +857,12 @@ function SchemaSection({
             onChange={(next) => onChange(next as ModelConfig)}
           />
         )}
+        {/* Local rerank / query_planner show the same built-in model card as embedding. */}
+        {LOCAL_MODEL_SECTIONS.includes(name) &&
+        !disabled &&
+        String(object(value).provider ?? '').toLowerCase() === 'local' ? (
+          <LocalModelStatusCard disabled={false} />
+        ) : null}
       </div>
     </details>
   )

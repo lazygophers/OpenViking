@@ -952,6 +952,112 @@ describe('SchemaSections default value hints', () => {
   })
 })
 
+// The built-in local model status card (model-discovery) shows in the rerank and
+// query_planner schema sections too, when their provider resolves to local.
+const { localModelsMock } = vi.hoisted(() => ({ localModelsMock: vi.fn() }))
+vi.mock(
+  '#/features/admin/server-configuration/lib/config-file-api',
+  async (importOriginal) => {
+    const actual = await importOriginal()
+    return {
+      ...actual,
+      createConfigFileApi: () => ({ localModels: localModelsMock }),
+    }
+  },
+)
+vi.mock('#/features/connection/hooks/use-app-connection', () => ({
+  useAppConnection: () => ({
+    connection: { baseUrl: 'http://test', accountId: 'default' },
+    serverMode: 'trusted',
+  }),
+}))
+
+describe('SchemaSections local model status card', () => {
+  afterEach(() => {
+    translations = {}
+    localModelsMock.mockReset()
+    cleanup()
+  })
+
+  const retrievalSchema = {
+    properties: {
+      rerank: {
+        type: 'object',
+        properties: {
+          provider: { type: 'string' },
+          model: { type: 'string' },
+        },
+      },
+      query_planner: {
+        type: 'object',
+        properties: {
+          provider: { type: 'string' },
+          model: { type: 'string' },
+        },
+      },
+    },
+  }
+
+  const localStatus = {
+    models: [
+      {
+        kind: 'rerank',
+        model_name: 'rerank-model',
+        filename: 'rerank.gguf',
+        download_url: 'https://example/rerank.gguf',
+        dimension: null,
+        sha256: 'abc',
+        cache: {
+          exists: true,
+          path: '/cache/rerank.gguf',
+          size_bytes: 2048,
+          sha256_valid: true,
+        },
+        download: { state: 'idle' },
+        in_use: false,
+      },
+    ],
+    llama_runtime_available: true,
+  }
+
+  it('renders the card in rerank and query_planner sections for local providers', async () => {
+    translations = {
+      'models.localModels.title': 'Built-in local models',
+      'models.localModels.cached': 'Cached',
+    }
+    localModelsMock.mockResolvedValue(localStatus)
+    render(
+      <SchemaSections
+        schema={retrievalSchema}
+        content='{"rerank":{"provider":"local"},"query_planner":{"provider":"local"}}'
+        edits={{}}
+        disabled={false}
+        onChange={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByText('models.schemaTabRetrieval'))
+    expect(await screen.findAllByText('Built-in local models')).toHaveLength(2)
+    expect(screen.getAllByText('Cached · 2 KB').length).toBe(2)
+  })
+
+  it('does not render the card for non-local providers', async () => {
+    translations = { 'models.localModels.title': 'Built-in local models' }
+    localModelsMock.mockResolvedValue(localStatus)
+    render(
+      <SchemaSections
+        schema={retrievalSchema}
+        content='{"rerank":{"provider":"openai"},"query_planner":{"provider":"openai"}}'
+        edits={{}}
+        disabled={false}
+        onChange={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByText('models.schemaTabRetrieval'))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(screen.queryByText('Built-in local models')).toBeNull()
+  })
+})
+
 describe('SchemaSections parser base fields', () => {
   afterEach(() => {
     translations = {}
