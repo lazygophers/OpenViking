@@ -1,4 +1,9 @@
 import type { ModelConfig } from '#/features/admin/server-configuration/lib/config-file-api'
+import {
+  FetchAvailableModels,
+  LocalModelStatusCard,
+  supportsModelListing,
+} from '#/features/admin/server-configuration/components/model-discovery'
 import { PLAIN_INPUT_PROPS } from '#/shared/lib/form-input'
 import { Badge } from '#/shared/ui/badge'
 import { Button } from '#/shared/ui/button'
@@ -113,6 +118,8 @@ export function ModelFields({
   readOnly = false,
   prefix = 'model',
   inheritedModel,
+  kind,
+  fallback,
 }: {
   fields: FieldSpec[]
   value: ModelConfig
@@ -120,6 +127,8 @@ export function ModelFields({
   readOnly?: boolean
   prefix?: string
   inheritedModel?: unknown
+  kind?: EditableModelKind
+  fallback?: ModelConfig
 }) {
   const { t } = useTranslation('settings')
   const [visible, setVisible] = React.useState<Record<string, boolean>>({})
@@ -273,9 +282,24 @@ export function ModelFields({
                 )}
               </div>
             )}
+            {field.key === 'model' &&
+              kind &&
+              !readOnly &&
+              supportsModelListing(provider) && (
+                <FetchAvailableModels
+                  kind={kind}
+                  config={value}
+                  fallback={fallback ?? {}}
+                  disabled={false}
+                  onPick={(model) => onChange({ ...value, model })}
+                />
+              )}
           </Field>
         )
       })}
+      {kind === 'embedding' && provider === 'local' && !readOnly && (
+        <LocalModelStatusCard disabled={false} />
+      )}
     </>
   )
 }

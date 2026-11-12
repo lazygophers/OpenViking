@@ -128,16 +128,27 @@ class LocalQueryPlannerClient:
 
     def _download_model(self, url: str, target: Path) -> None:
         logger.info("Downloading local query planner model %s to %s", self.model, target)
+        from openviking.models.download_status import (
+            record_finished,
+            record_progress,
+            record_start,
+        )
+
         tmp_target = target.with_suffix(target.suffix + ".part")
         try:
             with requests.get(url, stream=True, timeout=(10, 300)) as response:
                 response.raise_for_status()
+                total = response.headers.get("Content-Length")
+                record_start(self.model, int(total) if total else None)
                 with tmp_target.open("wb") as fh:
                     for chunk in response.iter_content(chunk_size=1024 * 1024):
                         if chunk:
                             fh.write(chunk)
+                            record_progress(self.model, fh.tell())
             os.replace(tmp_target, target)
+            record_finished(self.model)
         except Exception as exc:
+            record_finished(self.model, str(exc))
             tmp_target.unlink(missing_ok=True)
             raise ValueError(
                 f"Failed to download local query planner model '{self.model}' from {url} "

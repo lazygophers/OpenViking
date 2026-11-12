@@ -1212,6 +1212,12 @@ export function ServerConfigurationEditor() {
                   key={`${editor.kind}-${editor.mode}-${editor.index}-${editor.settings}`}
                   fields={fields}
                   value={editor.value}
+                  kind={editor.kind}
+                  fallback={
+                    editor.mode
+                      ? object(current(editor.kind)[editor.mode])
+                      : current(editor.kind)
+                  }
                   inheritedModel={
                     editor.settings
                       ? undefined

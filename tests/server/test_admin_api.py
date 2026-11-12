@@ -4868,3 +4868,293 @@ async def test_studio_file_configuration_masks_secrets_and_flags_dangerous_chang
     assert persisted["vlm"]["api_key"] == "vlm-secret"
     assert persisted["server"]["root_api_key"] == ROOT_KEY
     assert persisted["server"]["port"] == 1934
+
+
+TEST_API_KEY = "fake-key-" + "for-test"
+
+
+# ---- Built-in local model status and provider model discovery (ticket 04) ----
+
+
+async def test_local_models_endpoint_requires_authentication(lightweight_admin_client):
+    response = await lightweight_admin_client.get("/api/v1/admin/configuration/local-models")
+    assert response.status_code == 401
+
+
+async def test_local_models_endpoint_is_root_only(
+    lightweight_admin_app, lightweight_admin_client
+):
+    from openviking.server.auth import get_request_context
+
+    for role in (Role.ADMIN, Role.USER):
+        lightweight_admin_app.dependency_overrides[get_request_context] = lambda role=role: (
+            RequestContext(user=UserIdentifier("default", "default"), role=role)
+        )
+        response = await lightweight_admin_client.get(
+            "/api/v1/admin/configuration/local-models"
+        )
+        assert response.status_code == 403
+    lightweight_admin_app.dependency_overrides.pop(get_request_context, None)
+
+
+async def test_local_models_reports_builtin_specs_cache_and_usage(
+    private_probe_config, lightweight_admin_client
+):
+    from openviking.models.embedder.local_embedders import (
+        DEFAULT_LOCAL_DENSE_MODEL,
+        LOCAL_DENSE_MODEL_SPECS,
+    )
+    from openviking.models.query_planner.local_query_planner import (
+        DEFAULT_LOCAL_QUERY_PLANNER_MODEL,
+    )
+    from openviking.models.rerank.local_rerank import DEFAULT_LOCAL_RERANK_MODEL
+    from openviking.server.local_model_status import local_model_statuses
+
+    statuses = local_model_statuses({})
+
+    # The default model is reported as in use when no config overrides exist.
+    by_kind = {entry["kind"]: entry for entry in statuses["models"]}
+    assert by_kind["embedding"]["model_name"] == DEFAULT_LOCAL_DENSE_MODEL
+    assert by_kind["embedding"]["in_use"] is True
+    assert by_kind["rerank"]["in_use"] is False
+    assert by_kind["query_planner"]["in_use"] is False
+
+    response = await lightweight_admin_client.get(
+        "/api/v1/admin/configuration/local-models", headers=root_headers()
+    )
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    result = response.json()["result"]
+    names = {(entry["kind"], entry["model_name"]) for entry in result["models"]}
+    for expected in (
+        ("embedding", DEFAULT_LOCAL_DENSE_MODEL),
+        ("rerank", DEFAULT_LOCAL_RERANK_MODEL),
+        ("query_planner", DEFAULT_LOCAL_QUERY_PLANNER_MODEL),
+    ):
+        assert expected in names
+    assert isinstance(result["llama_runtime_available"], bool)
+    # No built-in local model may leak credential fields in its payload.
+    assert "api_key" not in response.text
+    assert "test-key" not in response.text
+    assert LOCAL_DENSE_MODEL_SPECS[DEFAULT_LOCAL_DENSE_MODEL].filename in response.text
+
+
+async def test_local_models_marks_configured_local_model_in_use(
+    private_probe_config, lightweight_admin_client
+):
+    from openviking.server.local_model_status import local_model_statuses
+
+    settings = {
+        "embedding": {
+            "dense": {
+                "provider": "local",
+                "model": "some-unknown-local-model",
+                "cache_dir": "/nonexistent-cache",
+            }
+        },
+        "rerank": {"provider": "local", "model": "bge-reranker-base"},
+        "query_planner": {"provider": "local"},
+    }
+    by_kind = {entry["kind"]: entry for entry in local_model_statuses(settings)["models"]}
+    assert by_kind["embedding"]["in_use"] is False
+    assert by_kind["rerank"]["in_use"] is True
+    assert by_kind["query_planner"]["in_use"] is True
+    assert by_kind["embedding"]["cache"]["path"].startswith("/nonexistent-cache")
+
+
+async def test_available_models_requires_authentication(lightweight_admin_client):
+    response = await lightweight_admin_client.post(
+        "/api/v1/admin/configuration/available-models",
+        json={"kind": "vlm", "config": {"provider": "openai"}},
+    )
+    assert response.status_code == 401
+
+
+async def test_available_models_is_root_only(lightweight_admin_app, lightweight_admin_client):
+    from openviking.server.auth import get_request_context
+
+    for role in (Role.ADMIN, Role.USER):
+        lightweight_admin_app.dependency_overrides[get_request_context] = lambda role=role: (
+            RequestContext(user=UserIdentifier("default", "default"), role=role)
+        )
+        response = await lightweight_admin_client.post(
+            "/api/v1/admin/configuration/available-models",
+            json={"kind": "vlm", "config": {"provider": "openai"}},
+        )
+        assert response.status_code == 403
+    lightweight_admin_app.dependency_overrides.pop(get_request_context, None)
+
+
+async def test_available_models_rejects_unsupported_provider_and_missing_base(
+    lightweight_admin_client, monkeypatch
+):
+    response = await lightweight_admin_client.post(
+        "/api/v1/admin/configuration/available-models",
+        headers=root_headers(),
+        json={"kind": "vlm", "config": {"provider": "azure", "api_base": "http://x"}},
+    )
+    assert response.status_code == 200
+    assert response.json()["result"] == {"ok": False, "code": "unsupported"}
+
+    response = await lightweight_admin_client.post(
+        "/api/v1/admin/configuration/available-models",
+        headers=root_headers(),
+        json={"kind": "vlm", "config": {"provider": "openai"}},
+    )
+    assert response.status_code == 200
+    assert response.json()["result"] == {"ok": False, "code": "missing_base_url"}
+
+
+async def test_available_models_builds_request_and_reports_models(
+    lightweight_admin_client, monkeypatch
+):
+    import requests as requests_module
+
+    from openviking.server import model_connection_test
+
+    captured = {}
+
+    class FakeResponse:
+        status_code = 200
+
+        def json(self):
+            return {"data": [{"id": "m-one"}, {"id": "m-two"}, {"bad": 1}]}
+
+    def fake_get(url, headers=None, timeout=None):
+        captured["url"] = url
+        captured["headers"] = headers
+        captured["timeout"] = timeout
+        return FakeResponse()
+
+    monkeypatch.setattr(model_connection_test.requests, "get", fake_get)
+    response = await lightweight_admin_client.post(
+        "/api/v1/admin/configuration/available-models",
+        headers=root_headers(),
+        json={
+            "kind": "vlm",
+            "config": {"provider": "openai", "api_base": "https://api.example.com/v1", "api_key": "sk-draft-secret"},
+            "fallback": {},
+        },
+    )
+    assert response.status_code == 200
+    result = response.json()["result"]
+    assert result == {"ok": True, "models": ["m-one", "m-two"]}
+    assert captured["url"] == "https://api.example.com/v1/models"
+    assert captured["headers"] == {"Authorization": "Bearer sk-draft-secret"}
+    assert captured["timeout"] == model_connection_test.LIST_MODEL_TIMEOUT_SECONDS
+    # The draft key goes out to the provider but never comes back in a response.
+    assert "sk-draft-secret" not in response.text
+
+
+async def test_available_models_reports_unreachable_backend_without_hanging(
+    lightweight_admin_client, monkeypatch
+):
+    import requests as requests_module
+
+    from openviking.server import model_connection_test
+
+    def refusing_get(url, headers=None, timeout=None):
+        raise requests_module.exceptions.ConnectionError("connection refused")
+
+    monkeypatch.setattr(model_connection_test.requests, "get", refusing_get)
+    response = await lightweight_admin_client.post(
+        "/api/v1/admin/configuration/available-models",
+        headers=root_headers(),
+        json={
+            "kind": "vlm",
+            "config": {"provider": "openai", "api_base": "http://127.0.0.1:1"},
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["result"] == {"ok": False, "code": "network"}
+
+
+async def test_available_models_maps_timeout_and_http_errors(
+    lightweight_admin_client, monkeypatch
+):
+    import requests as requests_module
+
+    from openviking.server import model_connection_test
+
+    def timeout_get(url, headers=None, timeout=None):
+        raise requests_module.exceptions.ConnectTimeout("timed out")
+
+    monkeypatch.setattr(model_connection_test.requests, "get", timeout_get)
+    response = await lightweight_admin_client.post(
+        "/api/v1/admin/configuration/available-models",
+        headers=root_headers(),
+        json={"kind": "vlm", "config": {"provider": "openai", "api_base": "http://x"}},
+    )
+    assert response.json()["result"] == {"ok": False, "code": "timeout"}
+
+    class HttpErrorResponse:
+        status_code = 401
+
+        def json(self):
+            return {"error": "bad key"}
+
+    def unauthorized_get(url, headers=None, timeout=None):
+        return HttpErrorResponse()
+
+    monkeypatch.setattr(model_connection_test.requests, "get", unauthorized_get)
+    response = await lightweight_admin_client.post(
+        "/api/v1/admin/configuration/available-models",
+        headers=root_headers(),
+        json={"kind": "vlm", "config": {"provider": "openai", "api_base": "http://x"}},
+    )
+    assert response.json()["result"] == {"ok": False, "code": "http_401"}
+    assert "bad key" not in response.text
+
+
+async def test_available_models_against_local_fake_openai_endpoint(
+    lightweight_admin_client,
+):
+    """Real HTTP: a local fake OpenAI-compatible endpoint, no mock, no real key."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path.rstrip("/").endswith("/models") and self.headers.get(
+                "Authorization"
+            ) == "Bearer " + TEST_API_KEY:
+                body = json.dumps({"data": [{"id": "fake-model-a"}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            else:
+                self.send_response(401)
+                self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        base = f"http://127.0.0.1:{server.server_address[1]}/v1"
+        good = await lightweight_admin_client.post(
+            "/api/v1/admin/configuration/available-models",
+            headers=root_headers(),
+            json={
+                "kind": "vlm",
+                "config": {"provider": "openai", "api_base": base, "api_key": "fake-key-for-test"},
+            },
+        )
+        assert good.status_code == 200
+        assert good.json()["result"] == {"ok": True, "models": ["fake-model-a"]}
+        wrong_key = await lightweight_admin_client.post(
+            "/api/v1/admin/configuration/available-models",
+            headers=root_headers(),
+            json={
+                "kind": "vlm",
+                "config": {"provider": "openai", "api_base": base, "api_key": "wrong"},
+            },
+        )
+        assert wrong_key.json()["result"] == {"ok": False, "code": "http_401"}
+    finally:
+        server.shutdown()
+        server.server_close()

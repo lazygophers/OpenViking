@@ -21,6 +21,7 @@ REAL_MODEL_PATH = get_local_query_planner_cache_path(DEFAULT_LOCAL_QUERY_PLANNER
 
 
 class _FakeResponse:
+    headers = {"Content-Length": "4"}
     def __init__(self, payload: bytes):
         self.payload = payload
 

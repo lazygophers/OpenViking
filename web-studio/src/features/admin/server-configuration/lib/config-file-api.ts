@@ -45,6 +45,28 @@ export type RestartStatus = {
   restarting: boolean
   rolled_back?: boolean
 }
+export type LocalModelDownloadStatus = {
+  state: 'idle' | 'downloading' | 'done' | 'failed'
+  downloaded_bytes?: number
+  total_bytes?: number | null
+  error?: string | null
+}
+export type LocalModelStatus = {
+  kind: 'embedding' | 'rerank' | 'query_planner'
+  model_name: string
+  filename: string
+  download_url: string
+  dimension?: number | null
+  sha256?: string | null
+  cache: {
+    exists: boolean
+    path: string
+    size_bytes?: number | null
+    sha256_valid?: boolean | null
+  }
+  download: LocalModelDownloadStatus
+  in_use: boolean
+}
 export async function waitForServerRestart(
   load: () => Promise<ConfigFileConfiguration>,
   instanceId: string,
@@ -171,6 +193,33 @@ export function createConfigFileApi(
           body,
           signal,
           timeout: 30_000,
+        }),
+      ),
+    availableModels: (
+      body: {
+        kind: ModelKind
+        config: ModelConfig
+        fallback: ModelConfig
+      },
+      signal: AbortSignal,
+    ) =>
+      getOvResult<{ ok: boolean; models?: string[]; code?: string }>(
+        client.post({
+          url: `${url}/available-models`,
+          headers: { 'Content-Type': 'application/json' },
+          body,
+          signal,
+          timeout: 30_000,
+        }),
+      ),
+    localModels: (signal?: AbortSignal) =>
+      getOvResult<{
+        models: LocalModelStatus[]
+        llama_runtime_available: boolean
+      }>(
+        client.get({
+          url: `${url}/local-models`,
+          signal,
         }),
       ),
     restart: (revision: string) =>

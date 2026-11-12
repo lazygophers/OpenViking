@@ -18,6 +18,7 @@ from openviking_cli.utils.config.embedding_config import EmbeddingConfig, Embedd
 
 
 class _FakeResponse:
+    headers = {"Content-Length": "4"}
     def __init__(self, payload: bytes):
         self.payload = payload
 

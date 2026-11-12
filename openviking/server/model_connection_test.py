@@ -6,6 +6,8 @@ import asyncio
 import contextlib
 import time
 
+import requests
+
 from openviking.models.model_error import model_error_kind
 from openviking_cli.utils.config.embedding_config import EmbeddingConfig
 from openviking_cli.utils.config.vlm_config import VLMConfig
@@ -110,3 +112,49 @@ async def probe_model(kind, config, fallback, thinking=None, mode="dense"):
         if instance is not None:
             with contextlib.suppress(Exception):
                 instance.close()
+
+
+# Providers whose api_base speaks the OpenAI-compatible /models listing.
+LIST_MODEL_PROVIDERS = {"openai", "litellm"}
+LIST_MODEL_TIMEOUT_SECONDS = 15
+
+
+async def list_remote_models(kind, config, fallback):
+    """Fetch an OpenAI-compatible provider's /models list for the settings page.
+
+    Read-only; the api_key is sent as a bearer header and never echoed back.
+    """
+    provider = str(config.get("provider") or "").lower()
+    if provider not in LIST_MODEL_PROVIDERS:
+        return {"ok": False, "code": "unsupported"}
+    api_base = str(config.get("api_base") or fallback.get("api_base") or "").strip()
+    if not api_base:
+        return {"ok": False, "code": "missing_base_url"}
+    api_key = str(config.get("api_key") or fallback.get("api_key") or "")
+    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+
+    def fetch():
+        return requests.get(
+            api_base.rstrip("/") + "/models", headers=headers, timeout=LIST_MODEL_TIMEOUT_SECONDS
+        )
+
+    try:
+        response = await asyncio.wait_for(asyncio.to_thread(fetch), LIST_MODEL_TIMEOUT_SECONDS + 5)
+    except (asyncio.TimeoutError, TimeoutError, requests.Timeout):
+        # requests.Timeout subclasses ConnectionError, so it must be caught first.
+        return {"ok": False, "code": "timeout"}
+    except requests.RequestException:
+        return {"ok": False, "code": "network"}
+    if response.status_code != 200:
+        return {"ok": False, "code": f"http_{response.status_code}"}
+    try:
+        payload = response.json()
+    except ValueError:
+        return {"ok": False, "code": "invalid_response"}
+    data = payload.get("data") if isinstance(payload, dict) else None
+    models = [
+        item.get("id")
+        for item in data
+        if isinstance(item, dict) and isinstance(item.get("id"), str)
+    ] if isinstance(data, list) else []
+    return {"ok": True, "models": models}

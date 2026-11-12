@@ -863,6 +863,44 @@ async def test_model_configuration(
     return Response(status="ok", result=result)
 
 
+class AvailableModelsRequest(BaseModel):
+    kind: Literal["vlm", "embedding"]
+    config: dict[str, Any]
+    fallback: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.post("/configuration/available-models", include_in_schema=False)
+@require_auth_root
+async def list_available_models(
+    body: AvailableModelsRequest,
+    request: Request,
+    response: HTTPResponse,
+    ctx: RequestContext = Depends(get_request_context),
+):
+    """Read-only Studio helper: fetch a provider's OpenAI-compatible /models list."""
+    from openviking.server.model_connection_test import list_remote_models
+
+    response.headers["Cache-Control"] = "no-store"
+    result = await list_remote_models(body.kind, body.config, body.fallback)
+    return Response(status="ok", result=result)
+
+
+@router.get("/configuration/local-models", include_in_schema=False)
+@require_auth_root
+async def get_local_models_status(
+    request: Request,
+    response: HTTPResponse,
+    ctx: RequestContext = Depends(get_request_context),
+):
+    """Read-only Studio view of the built-in local models: spec, cache, download."""
+    from openviking.server.local_model_status import local_model_statuses
+
+    response.headers["Cache-Control"] = "no-store"
+    settings = await _get_runtime_config_manager().get_settings(ConfigScope.cluster())
+    result = await asyncio.to_thread(local_model_statuses, settings or {})
+    return Response(status="ok", result=result)
+
+
 @router.get("/configuration")
 @require_auth_root
 async def get_cluster_configuration(

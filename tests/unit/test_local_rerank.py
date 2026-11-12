@@ -23,6 +23,7 @@ REAL_MODEL_PATH = get_local_rerank_cache_path(DEFAULT_LOCAL_RERANK_MODEL)
 
 
 class _FakeResponse:
+    headers = {"Content-Length": "4"}
     def __init__(self, payload: bytes):
         self.payload = payload
 
