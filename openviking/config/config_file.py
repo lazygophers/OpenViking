@@ -12,11 +12,17 @@ from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 
-from openviking_cli.utils.config.embedding_config import EmbeddingCredential
+from openviking_cli.utils.config.embedding_config import (
+    EmbeddingCredential,
+    EmbeddingModelConfig,
+)
 from openviking_cli.utils.config.open_viking_config import (
     OpenVikingConfig,
     OpenVikingConfigSingleton,
 )
+from openviking_cli.utils.config.rerank_config import RERANK_PROVIDERS
+from openviking_cli.utils.config.storage_config import STORE_PROVIDERS
+from openviking_cli.utils.config.vectordb_config import VECTORDB_BACKENDS
 from openviking_cli.utils.config.vlm_config import VLMConfig, VLMCredential
 
 FORM_MODEL_KINDS = ("vlm", "embedding")
@@ -233,6 +239,39 @@ def _mark_secrets(node) -> None:
             _mark_secrets(child)
 
 
+# Fixed-value fields the Studio form renders as dropdowns. UI metadata on the JSON
+# schema only: pydantic validators keep their own semantics. ``editable`` marks
+# fields that stay free-form (the form shows a combobox with suggestions instead
+# of a closed dropdown): custom dotted vectordb backends
+# (vectordb_config.py validate_config) and free-form VLM provider names
+# (vlm_config.py normalize; unknown names fail at probe/runtime, not at load).
+# provider 'local' is only valid inside the query_planner section
+# (vlm_config.py validate_config), so it is listed there alone.
+def _schema_enums() -> dict:
+    from openviking.models.vlm.registry import VALID_PROVIDERS
+
+    return {
+        ("TaskStoreConfig", "provider"): (list(STORE_PROVIDERS), False),
+        ("WatchStoreConfig", "provider"): (list(STORE_PROVIDERS), False),
+        ("RerankConfig", "provider"): (list(RERANK_PROVIDERS), False),
+        ("EmbeddingCredential", "provider"): (list(EmbeddingModelConfig._VALID_PROVIDERS), False),
+        ("EmbeddingModelConfig", "provider"): (list(EmbeddingModelConfig._VALID_PROVIDERS), False),
+        ("VLMConfig", "provider"): (list(VALID_PROVIDERS), True),
+        ("VLMCredential", "provider"): (list(VALID_PROVIDERS), True),
+        ("QueryPlannerConfig", "provider"): (list(VALID_PROVIDERS) + ["local"], True),
+        ("VectorDBBackendConfig", "backend"): (list(VECTORDB_BACKENDS), True),
+    }
+
+
+def _inject_enums(schema: dict) -> None:
+    for (def_name, field), (values, editable) in _schema_enums().items():
+        node = schema.get("$defs", {}).get(def_name, {}).get("properties", {}).get(field)
+        if isinstance(node, dict):
+            node["enum"] = values
+            if editable:
+                node["x-enum-editable"] = True
+
+
 @lru_cache(maxsize=1)
 def config_schema() -> dict:
     """JSON schema of the whole ov.conf, including the server section."""
@@ -243,6 +282,7 @@ def config_schema() -> dict:
     schema["$defs"].update({f"server__{k}": v for k, v in server.pop("$defs", {}).items()})
     schema["properties"]["server"] = server
     _mark_secrets(schema)
+    _inject_enums(schema)
     return schema
 
 

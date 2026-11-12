@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
-import { ModelFields } from '#/features/admin/server-configuration/components/model-fields'
-import { cleanup, render, screen } from '@testing-library/react'
+import {
+  ModelFields,
+  bindingFields,
+} from '#/features/admin/server-configuration/components/model-fields'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('react-i18next', () => ({
@@ -38,5 +41,36 @@ describe('ModelFields restart-required badge', () => {
     expect(screen.getAllByText('需重启').length).toBe(1)
     expect(screen.getByText('models.fields.max_concurrent')).toBeTruthy()
     expect(screen.getByText('models.fields.max_retries')).toBeTruthy()
+  })
+})
+
+// Provider options come from the backend schema enums (single source of truth);
+// the form has no built-in provider list.
+describe('ModelFields provider options from the backend schema', () => {
+  afterEach(() => {
+    cleanup()
+  })
+
+  it('builds the provider field from the passed provider options', () => {
+    const fields = bindingFields('vlm', 'openai', ['alpha', 'beta'])
+    expect(fields[0]).toEqual({
+      key: 'provider',
+      options: ['alpha', 'beta'],
+      required: true,
+    })
+  })
+
+  it('renders the passed options in the provider select', () => {
+    render(
+      <ModelFields
+        fields={bindingFields('embedding', 'volcengine', ['alpha', 'beta'])}
+        value={{ provider: 'beta' }}
+        onChange={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByLabelText('models.fields.provider'))
+    expect(screen.getByRole('option', { name: 'alpha' })).toBeTruthy()
+    expect(screen.getByRole('option', { name: 'beta' })).toBeTruthy()
+    expect(screen.queryByRole('option', { name: 'volcengine' })).toBeNull()
   })
 })

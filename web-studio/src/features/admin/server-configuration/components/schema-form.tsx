@@ -16,6 +16,7 @@ import {
 import { Switch } from '#/shared/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '#/shared/ui/tabs'
 import { Textarea } from '#/shared/ui/textarea'
+import { ChevronDownIcon } from 'lucide-react'
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -122,12 +123,42 @@ function isHidden(schema: ConfigSchema, node: ConfigSchema): boolean {
 // fields are consumed only by the markdown/text parsers (markdown.py:446,669-671,
 // base_parser.py:86). max_section_size is deprecated everywhere already.
 const SECTION_HIDDEN_FIELDS: Record<string, string[]> = {
-  image: ['max_content_length', 'encoding', 'section_size_flexibility', 'max_section_chars'],
-  audio: ['max_content_length', 'encoding', 'section_size_flexibility', 'max_section_chars'],
-  video: ['max_content_length', 'encoding', 'section_size_flexibility', 'max_section_chars'],
-  code: ['max_content_length', 'encoding', 'section_size_flexibility', 'max_section_chars'],
-  feishu: ['max_content_length', 'encoding', 'section_size_flexibility', 'max_section_chars'],
-  webfeed: ['max_content_length', 'encoding', 'section_size_flexibility', 'max_section_chars'],
+  image: [
+    'max_content_length',
+    'encoding',
+    'section_size_flexibility',
+    'max_section_chars',
+  ],
+  audio: [
+    'max_content_length',
+    'encoding',
+    'section_size_flexibility',
+    'max_section_chars',
+  ],
+  video: [
+    'max_content_length',
+    'encoding',
+    'section_size_flexibility',
+    'max_section_chars',
+  ],
+  code: [
+    'max_content_length',
+    'encoding',
+    'section_size_flexibility',
+    'max_section_chars',
+  ],
+  feishu: [
+    'max_content_length',
+    'encoding',
+    'section_size_flexibility',
+    'max_section_chars',
+  ],
+  webfeed: [
+    'max_content_length',
+    'encoding',
+    'section_size_flexibility',
+    'max_section_chars',
+  ],
 }
 
 // Properties the form renders. Hidden fields stay in the stored value: callers spread
@@ -140,9 +171,7 @@ function visibleProperties(
   const hidden = SECTION_HIDDEN_FIELDS[section] ?? []
   return Object.entries(
     (prop.properties ?? {}) as Record<string, ConfigSchema>,
-  ).filter(
-    ([key, child]) => !hidden.includes(key) && !isHidden(schema, child),
-  )
+  ).filter(([key, child]) => !hidden.includes(key) && !isHidden(schema, child))
 }
 
 type FieldProps = {
@@ -179,6 +208,27 @@ function Help({ text }: { text?: string }) {
   return text ? (
     <span className="text-xs text-muted-foreground">{text}</span>
   ) : null
+}
+
+// One hint line per field showing the schema default; an explicit null means
+// "unset, the backend applies its built-in default at runtime". The {{value}}
+// replace covers test doubles that skip i18next interpolation.
+function defaultHint(
+  t: TFunction<'settings'>,
+  prop: ConfigSchema,
+): string | undefined {
+  if (!('default' in prop)) return undefined
+  if (prop.default === null || prop.default === undefined)
+    return t('models.schemaDefaultUnset')
+  if (prop.format === 'password') return MASK
+  const value =
+    typeof prop.default === 'string'
+      ? prop.default
+      : JSON.stringify(prop.default)
+  return String(t('models.schemaDefault', { value })).replace(
+    '{{value}}',
+    value,
+  )
 }
 
 // The localized description is the primary label and the key is secondary system
@@ -261,6 +311,7 @@ function SecretValue({
   disabled,
   onChange,
   help,
+  hint,
   labelHidden,
   restart,
 }: {
@@ -270,6 +321,7 @@ function SecretValue({
   disabled: boolean
   onChange: (value: unknown) => void
   help?: string
+  hint?: string
   labelHidden?: boolean
   restart?: ConfigSchema
 }) {
@@ -301,6 +353,7 @@ function SecretValue({
         }}
       />
       <Help text={help ? rest : t('models.secretKeepHint')} />
+      <Help text={hint} />
     </Field>
   )
 }
@@ -312,6 +365,7 @@ function JsonValue({
   disabled,
   onChange,
   help,
+  hint,
   labelHidden,
   restart,
 }: {
@@ -321,6 +375,7 @@ function JsonValue({
   disabled: boolean
   onChange: (value: unknown) => void
   help?: string
+  hint?: string
   labelHidden?: boolean
   restart?: ConfigSchema
 }) {
@@ -359,6 +414,97 @@ function JsonValue({
         }}
       />
       <Help text={rest} />
+      <Help text={hint} />
+    </Field>
+  )
+}
+
+// Free-form fields with suggestion values (`x-enum-editable`): a text input
+// with an optional suggestion list, so custom values (dotted vectordb backends,
+// less common providers) keep working.
+function EditableEnumField({
+  id,
+  name,
+  title,
+  rest,
+  hint,
+  prop,
+  value,
+  disabled,
+  onChange,
+  labelHidden,
+}: {
+  id: string
+  name: string
+  title?: string
+  rest?: string
+  hint?: string
+  prop: ConfigSchema
+  value: unknown
+  disabled: boolean
+  onChange: (value: unknown) => void
+  labelHidden?: boolean
+}) {
+  const { t } = useTranslation('settings')
+  const [open, setOpen] = React.useState(false)
+  return (
+    <Field className="gap-2">
+      <FieldTitle
+        id={id}
+        name={name}
+        title={title}
+        hidden={labelHidden}
+        restart={prop}
+      />
+      <div className="relative w-72">
+        <Input
+          id={id}
+          type="text"
+          {...PLAIN_INPUT_PROPS}
+          disabled={disabled}
+          value={value === undefined || value === null ? '' : String(value)}
+          onChange={(event) => onChange(event.target.value)}
+        />
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="absolute top-1 right-1"
+          disabled={disabled}
+          aria-label={`${t('models.schemaSuggestions')} ${name}`}
+          aria-expanded={open}
+          aria-haspopup="listbox"
+          onClick={() => setOpen((current) => !current)}
+        >
+          <ChevronDownIcon />
+        </Button>
+        {open && (
+          <ul
+            role="listbox"
+            aria-label={name}
+            className="absolute top-full z-10 mt-1 max-h-64 w-full overflow-y-auto rounded-md border bg-popover p-1 shadow-md"
+          >
+            {prop.enum.map((item: unknown) => (
+              <li key={String(item)}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={value === item}
+                  className="flex w-full items-center rounded px-2 py-1.5 text-left text-sm hover:bg-accent"
+                  onClick={() => {
+                    onChange(item)
+                    setOpen(false)
+                  }}
+                >
+                  {String(item)}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <Help text={rest} />
+      <Help text={hint} />
     </Field>
   )
 }
@@ -386,6 +532,7 @@ function SchemaField({
   // Nested objects keep their own description under `_`, like sections.
   const help = schemaHelp(t, isObject ? [...path, '_'] : path, prop.description)
   const { title, rest } = splitHelp(help)
+  const hint = defaultHint(t, prop)
   if (isObject) {
     const current = object(value)
     return (
@@ -428,8 +575,24 @@ function SchemaField({
         disabled={disabled}
         onChange={onChange}
         help={help}
+        hint={hint}
         labelHidden={labelHidden}
         restart={prop}
+      />
+    )
+  if (Array.isArray(prop.enum) && prop['x-enum-editable'] === true)
+    return (
+      <EditableEnumField
+        id={id}
+        name={name}
+        title={title}
+        rest={rest}
+        hint={hint}
+        prop={prop}
+        value={value}
+        disabled={disabled}
+        onChange={onChange}
+        labelHidden={labelHidden}
       />
     )
   if (Array.isArray(prop.enum)) {
@@ -471,6 +634,7 @@ function SchemaField({
           </SelectContent>
         </Select>
         <Help text={rest} />
+        <Help text={hint} />
       </Field>
     )
   }
@@ -506,6 +670,7 @@ function SchemaField({
           ) : null}
         </div>
         <Help text={rest} />
+        <Help text={hint} />
       </Field>
     )
   if (prop.type === 'integer' || prop.type === 'number')
@@ -534,6 +699,7 @@ function SchemaField({
           }
         />
         <Help text={rest} />
+        <Help text={hint} />
       </Field>
     )
   if (prop.type === 'string')
@@ -555,6 +721,7 @@ function SchemaField({
           onChange={(event) => onChange(event.target.value)}
         />
         <Help text={rest} />
+        <Help text={hint} />
       </Field>
     )
   // Arrays, unions and free-form dicts fall back to a small JSON editor.

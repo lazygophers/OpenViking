@@ -752,6 +752,189 @@ describe('SchemaSections restart-required badge', () => {
   })
 })
 
+// The backend marks fixed-value fields with enums; `x-enum-editable` fields stay
+// free-form (custom dotted vectordb backends, VLM provider names) and render a
+// combobox with suggestions instead of a closed select.
+describe('SchemaSections editable enum suggestions', () => {
+  afterEach(() => {
+    translations = {}
+    cleanup()
+  })
+
+  const suggestionsSchema = {
+    $defs: {
+      StorageConfig: {
+        type: 'object',
+        properties: {
+          backend: {
+            type: 'string',
+            enum: ['local', 'cuvs', 'http'],
+            'x-enum-editable': true,
+            default: 'local',
+            description: 'VectorDB backend type',
+          },
+          provider: {
+            type: 'string',
+            enum: ['file', 'mysql'],
+            default: 'file',
+            description: 'Store backend provider',
+          },
+        },
+      },
+    },
+    properties: {
+      storage: { $ref: '#/$defs/StorageConfig' },
+    },
+  }
+
+  it('renders editable enums as a combobox and closed enums as a select', () => {
+    render(
+      <SchemaSections
+        schema={suggestionsSchema}
+        content="{}"
+        edits={{}}
+        disabled={false}
+        onChange={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByText('models.schemaTabStorage'))
+    // The editable backend field keeps its text input…
+    expect(screen.getByLabelText('VectorDB backend type backend')).toBeTruthy()
+    // …while the strictly validated provider stays a closed select.
+    expect(
+      screen.getByRole('combobox', { name: /Store backend provider/ }),
+    ).toBeTruthy()
+    expect(
+      screen.queryByRole('combobox', { name: /VectorDB backend type/ }),
+    ).toBeNull()
+  })
+
+  it('picks a suggestion and accepts free input on editable enums', () => {
+    translations['models.schemaSuggestions'] = 'Suggestions'
+    const onChange = vi.fn()
+    render(
+      <SchemaSections
+        schema={suggestionsSchema}
+        content="{}"
+        edits={{}}
+        disabled={false}
+        onChange={onChange}
+      />,
+    )
+    fireEvent.click(screen.getByText('models.schemaTabStorage'))
+    fireEvent.click(screen.getByRole('button', { name: 'Suggestions backend' }))
+    fireEvent.click(screen.getByRole('option', { name: 'cuvs' }))
+    expect(onChange).toHaveBeenCalledWith('storage', { backend: 'cuvs' })
+    fireEvent.change(screen.getByLabelText('VectorDB backend type backend'), {
+      target: { value: 'custom.module.Backend' },
+    })
+    expect(onChange).toHaveBeenLastCalledWith('storage', {
+      backend: 'custom.module.Backend',
+    })
+  })
+
+  it('shows a stored custom value in the combobox input', () => {
+    render(
+      <SchemaSections
+        schema={suggestionsSchema}
+        content='{"storage": {"backend": "custom.module.Backend"}}'
+        edits={{}}
+        disabled={false}
+        onChange={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByText('models.schemaTabStorage'))
+    expect(
+      screen.getByLabelText<HTMLInputElement>('VectorDB backend type backend')
+        .value,
+    ).toBe('custom.module.Backend')
+  })
+})
+
+// Schema `default` values surface as a hint line under each field; an explicit
+// null default means "unset, use the built-in default".
+describe('SchemaSections default value hints', () => {
+  afterEach(() => {
+    translations = {}
+    cleanup()
+  })
+
+  const defaultSchema = {
+    properties: {
+      auto_generate_l1: {
+        type: 'boolean',
+        default: true,
+        description: 'Generate L1 overviews automatically.',
+      },
+      language_fallback: {
+        anyOf: [{ type: 'string' }, { type: 'null' }],
+        default: null,
+        description: 'Fallback language.',
+      },
+      service_name: { type: 'string' },
+    },
+  }
+
+  it('renders concrete defaults, unset defaults, and skips missing ones', () => {
+    translations = {
+      'models.schemaDefault': 'Default: {{value}}',
+      'models.schemaDefaultUnset': 'Default: unset (built-in default)',
+    }
+    render(
+      <SchemaSections
+        schema={defaultSchema}
+        content="{}"
+        edits={{}}
+        disabled={false}
+        onChange={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByText('models.schemaTabGeneral'))
+    expect(screen.getByText('Default: true')).toBeTruthy()
+    expect(screen.getByText('Default: unset (built-in default)')).toBeTruthy()
+    // A field without a schema default shows no hint line.
+    expect(screen.getAllByText(/^Default: /)).toHaveLength(2)
+  })
+
+  it('shows default hints on enum selects and comboboxes too', () => {
+    translations = {
+      'models.schemaDefault': 'Default: {{value}}',
+      'models.schemaDefaultUnset': 'Default: unset (built-in default)',
+    }
+    render(
+      <SchemaSections
+        schema={{
+          properties: {
+            storage: {
+              type: 'object',
+              properties: {
+                backend: {
+                  type: 'string',
+                  enum: ['local', 'http'],
+                  'x-enum-editable': true,
+                  default: 'local',
+                },
+                provider: {
+                  type: 'string',
+                  enum: ['file', 'mysql'],
+                  default: 'file',
+                },
+              },
+            },
+          },
+        }}
+        content="{}"
+        edits={{}}
+        disabled={false}
+        onChange={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByText('models.schemaTabStorage'))
+    expect(screen.getAllByText('Default: local').length).toBe(1)
+    expect(screen.getAllByText('Default: file').length).toBe(1)
+  })
+})
+
 describe('SchemaSections parser base fields', () => {
   afterEach(() => {
     translations = {}
@@ -764,13 +947,22 @@ describe('SchemaSections parser base fields', () => {
         type: 'object',
         description: 'Image parsing configuration',
         properties: {
-          enabled: { type: 'boolean', description: 'Whether this parser is enabled.' },
+          enabled: {
+            type: 'boolean',
+            description: 'Whether this parser is enabled.',
+          },
           max_content_length: {
             type: ['integer', 'null'],
             description: 'Characters per processing batch.',
           },
-          encoding: { type: ['string', 'null'], description: 'Preferred encoding.' },
-          enable_vlm: { type: 'boolean', description: 'Whether to use the VLM.' },
+          encoding: {
+            type: ['string', 'null'],
+            description: 'Preferred encoding.',
+          },
+          enable_vlm: {
+            type: 'boolean',
+            description: 'Whether to use the VLM.',
+          },
         },
       },
       markdown: {
@@ -809,7 +1001,11 @@ describe('SchemaSections parser base fields', () => {
       <SchemaSections
         schema={parserSchema}
         content={JSON.stringify({
-          image: { max_content_length: 5000, encoding: 'utf-8', enable_vlm: true },
+          image: {
+            max_content_length: 5000,
+            encoding: 'utf-8',
+            enable_vlm: true,
+          },
         })}
         edits={{}}
         disabled={false}

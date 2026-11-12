@@ -30,38 +30,13 @@ export type FieldSpec = {
   // ov.conf field captured at startup: change only applies after a server restart.
   restart?: boolean
 }
-export const providers: Record<EditableModelKind, string[]> = {
-  vlm: [
-    'volcengine',
-    'openai',
-    'azure',
-    'kimi',
-    'glm',
-    'litellm',
-    'openai-codex',
-  ],
-  embedding: [
-    'volcengine',
-    'openai',
-    'azure',
-    'vikingdb',
-    'jina',
-    'ollama',
-    'gemini',
-    'voyage',
-    'dashscope',
-    'minimax',
-    'cohere',
-    'litellm',
-    'local',
-  ],
-}
 export function bindingFields(
   kind: EditableModelKind,
   provider: string,
+  providerOptions: string[],
 ): FieldSpec[] {
   const fields: FieldSpec[] = [
-    { key: 'provider', options: providers[kind], required: true },
+    { key: 'provider', options: providerOptions, required: true },
   ]
   fields.push({ key: 'model' })
   if (provider === 'vikingdb')
@@ -182,10 +157,15 @@ export function ModelFields({
           })
         return (
           <Field key={field.key} className="gap-2">
-            <FieldLabel htmlFor={id} className="flex items-center gap-2 text-xs">
+            <FieldLabel
+              htmlFor={id}
+              className="flex items-center gap-2 text-xs"
+            >
               {label}
               {field.restart ? (
-                <Badge variant="outline">{t('models.schemaRestartRequired')}</Badge>
+                <Badge variant="outline">
+                  {t('models.schemaRestartRequired')}
+                </Badge>
               ) : null}
             </FieldLabel>
             {field.options ? (

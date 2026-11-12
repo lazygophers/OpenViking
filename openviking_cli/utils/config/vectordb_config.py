@@ -9,6 +9,8 @@ from openviking_cli.utils.logger import get_logger
 COLLECTION_NAME = "context"
 DEFAULT_PROJECT_NAME = "default"
 DEFAULT_INDEX_NAME = "default"
+# Standard backend names; dotted class paths are accepted as custom backends.
+VECTORDB_BACKENDS = ("local", "cuvs", "http", "volcengine", "vikingdb", "opengauss")
 logger = get_logger(__name__)
 
 
@@ -502,14 +504,7 @@ class VectorDBBackendConfig(BaseModel):
     @model_validator(mode="after")
     def validate_config(self):
         """Validate configuration completeness and consistency"""
-        standard_backends = [
-            "local",
-            "cuvs",
-            "http",
-            "volcengine",
-            "vikingdb",
-            "opengauss",
-        ]
+        standard_backends = list(VECTORDB_BACKENDS)
 
         # Allow custom backend classes (containing dot) without standard validation
         if "." in self.backend:

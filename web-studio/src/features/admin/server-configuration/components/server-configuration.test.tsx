@@ -180,7 +180,48 @@ const file = {
 }
 const content = JSON.stringify(file, null, 2)
 const schema = {
-  $defs: {},
+  $defs: {
+    VLMConfig: {
+      type: 'object',
+      properties: {
+        provider: {
+          type: 'string',
+          enum: [
+            'volcengine',
+            'openai',
+            'azure',
+            'kimi',
+            'glm',
+            'litellm',
+            'openai-codex',
+          ],
+        },
+      },
+    },
+    EmbeddingCredential: {
+      type: 'object',
+      properties: {
+        provider: {
+          type: 'string',
+          enum: [
+            'volcengine',
+            'openai',
+            'azure',
+            'vikingdb',
+            'jina',
+            'ollama',
+            'gemini',
+            'voyage',
+            'dashscope',
+            'minimax',
+            'cohere',
+            'litellm',
+            'local',
+          ],
+        },
+      },
+    },
+  },
   properties: {
     server: {
       type: 'object',

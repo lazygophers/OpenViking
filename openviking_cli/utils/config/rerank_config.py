@@ -4,6 +4,8 @@ from typing import Dict, Optional
 
 from pydantic import BaseModel, Field, model_validator
 
+RERANK_PROVIDERS = ("vikingdb", "cohere", "openai", "litellm", "jev", "local")
+
 
 class RerankConfig(BaseModel):
     """Configuration for rerank API. Supports VikingDB, Cohere, OpenAI-compatible, LiteLLM, and Jev (TypeSafe) providers."""
@@ -110,18 +112,10 @@ class RerankConfig(BaseModel):
             if self.mode not in ("noul", "choice"):
                 raise ValueError("Jev rerank mode must be one of ['noul', 'choice']")
 
-        if provider and provider not in [
-            "vikingdb",
-            "cohere",
-            "openai",
-            "litellm",
-            "jev",
-            "local",
-        ]:
+        if provider and provider not in RERANK_PROVIDERS:
             raise ValueError(
                 "Rerank provider must be one of "
-                "['vikingdb', 'cohere', 'openai', 'litellm', 'jev', 'local'], got "
-                f"'{provider}'"
+                f"{list(RERANK_PROVIDERS)}, got '{provider}'"
             )
         if provider == "openai":
             if not self.api_key or not self.api_base:

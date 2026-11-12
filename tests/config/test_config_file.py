@@ -8,6 +8,7 @@ import pytest
 
 from openviking.config.config_file import (
     MASK,
+    config_schema,
     preview_config_file,
     read_config_file,
     save_config_file,
@@ -554,3 +555,71 @@ def test_read_exposes_config_schema_with_secret_markers(config_file):
         schema["properties"]["server"]["properties"]["root_api_key"]["format"]
         == "password"
     )
+
+
+def test_schema_marks_fixed_value_fields_with_enums():
+    """Studio renders fixed-value fields as dropdowns; enums live on the schema."""
+    schema = config_schema()
+    props = schema["$defs"]
+    for def_name, field in [
+        ("TaskStoreConfig", "provider"),
+        ("WatchStoreConfig", "provider"),
+    ]:
+        assert props[def_name]["properties"][field]["enum"] == ["file", "mysql"]
+        assert "x-enum-editable" not in props[def_name]["properties"][field]
+    assert props["RerankConfig"]["properties"]["provider"]["enum"] == [
+        "vikingdb",
+        "cohere",
+        "openai",
+        "litellm",
+        "jev",
+        "local",
+    ]
+    valid_embedding = [
+        "openai",
+        "azure",
+        "volcengine",
+        "vikingdb",
+        "jina",
+        "ollama",
+        "gemini",
+        "voyage",
+        "dashscope",
+        "minimax",
+        "cohere",
+        "litellm",
+        "local",
+    ]
+    for def_name in ["EmbeddingCredential", "EmbeddingModelConfig"]:
+        assert props[def_name]["properties"]["provider"]["enum"] == valid_embedding
+    vlm = props["VLMConfig"]["properties"]["provider"]["enum"]
+    assert vlm == [
+        "volcengine",
+        "openai",
+        "azure",
+        "kimi",
+        "glm",
+        "litellm",
+        "openai-codex",
+    ]
+    # provider 'local' is only valid inside the query_planner section.
+    assert props["QueryPlannerConfig"]["properties"]["provider"]["enum"] == vlm + [
+        "local"
+    ]
+    assert props["VLMCredential"]["properties"]["provider"]["enum"] == vlm
+
+
+def test_vectordb_backend_enum_stays_editable_for_custom_backends(config_file):
+    """Custom dotted backends must keep validating: the enum is a suggestion only."""
+    schema = config_schema()
+    backend = schema["$defs"]["VectorDBBackendConfig"]["properties"]["backend"]
+    assert backend["enum"] == ["local", "cuvs", "http", "volcengine", "vikingdb", "opengauss"]
+    assert backend["x-enum-editable"] is True
+    content = read_config_file()["content"]
+    draft = preview_config_file(
+        content, {"storage": {"vectordb": {"backend": "custom.module.Backend"}}}
+    )
+    assert json.loads(draft["content"])["storage"]["vectordb"]["backend"] == (
+        "custom.module.Backend"
+    )
+    assert "custom.module.Backend" not in backend["enum"]

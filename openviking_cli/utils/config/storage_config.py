@@ -14,6 +14,8 @@ from .vectordb_config import VectorDBBackendConfig
 
 logger = get_logger(__name__)
 
+STORE_PROVIDERS = ("file", "mysql")
+
 
 class TaskStoreConfig(BaseModel):
     """Durable Task/Work backend selection."""
@@ -26,7 +28,7 @@ class TaskStoreConfig(BaseModel):
     @model_validator(mode="after")
     def normalize_provider(self):
         self.provider = self.provider.strip().lower()
-        if self.provider not in {"file", "mysql"}:
+        if self.provider not in STORE_PROVIDERS:
             raise ValueError(
                 f"storage.task_store.provider must be 'file' or 'mysql', got {self.provider!r}"
             )
@@ -47,7 +49,7 @@ class WatchStoreConfig(BaseModel):
     @model_validator(mode="after")
     def normalize_provider(self):
         self.provider = self.provider.strip().lower()
-        if self.provider not in {"file", "mysql"}:
+        if self.provider not in STORE_PROVIDERS:
             raise ValueError(
                 f"storage.watch_store.provider must be 'file' or 'mysql', got {self.provider!r}"
             )

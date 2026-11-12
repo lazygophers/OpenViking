@@ -6,7 +6,6 @@ import type {
 import {
   ModelFields,
   bindingFields,
-  providers,
 } from '#/features/admin/server-configuration/components/model-fields'
 import {
   SchemaSections,
@@ -88,6 +87,24 @@ const LazyCodeEditor = React.lazy(() =>
 )
 
 const visibleModelKinds: ReadonlyArray<EditableModelKind> = ['vlm', 'embedding']
+
+// Provider dropdown options come from the backend schema enums (single source
+// of truth); the form keeps no built-in provider list. The $defs key differs
+// per kind: VLMConfig vs EmbeddingCredential.
+function providerOptions(
+  schema: Record<string, unknown> | undefined,
+  kind: EditableModelKind,
+): string[] {
+  const defName = kind === 'vlm' ? 'VLMConfig' : 'EmbeddingCredential'
+  const defs = schema?.$defs as
+    | Record<
+        string,
+        { properties?: Record<string, { enum?: unknown } | undefined> }
+      >
+    | undefined
+  const values = defs?.[defName]?.properties?.provider?.enum
+  return Array.isArray(values) ? (values as string[]) : []
+}
 
 function Action({
   label,
@@ -595,7 +612,7 @@ export function ServerConfigurationEditor() {
       ? config
       : index === undefined
         ? {
-            provider: providers[kind][0],
+            provider: providerOptions(query.data?.schema, kind)[0] ?? '',
             id: createRandomUuid(),
           }
         : bindings(kind, mode)[index]
@@ -728,7 +745,11 @@ export function ServerConfigurationEditor() {
           { key: 'thinking', type: 'toggle' },
         ] as FieldSpec[])
     : editor
-      ? bindingFields(editor.kind, provider).map((field) =>
+      ? bindingFields(
+          editor.kind,
+          provider,
+          providerOptions(query.data?.schema, editor.kind),
+        ).map((field) =>
           field.key === 'model' &&
           editor.kind === 'vlm' &&
           !current(editor.kind).model
