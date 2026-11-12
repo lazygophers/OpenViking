@@ -69,7 +69,10 @@ class VLMCredential(BaseModel):
     id: Optional[str] = RuntimeField(
         default=None, description="Unique identifier for this credential"
     )
-    provider: Optional[str] = RuntimeField(default=None, description="Provider type")
+    provider: Optional[str] = RuntimeField(
+        default=None,
+        description="Provider for this credential; falls back to the parent vlm.provider when unset.",
+    )
     model: Optional[str] = RuntimeField(
         default=None,
         description=(
@@ -78,17 +81,31 @@ class VLMCredential(BaseModel):
             "to point to a different deployment / endpoint."
         ),
     )
-    api_key: Optional[str] = RuntimeField(default=None, description="API key")
-    api_base: Optional[str] = RuntimeField(default=None, description="API base URL")
-    api_version: Optional[str] = RuntimeField(default=None, description="API version")
+    api_key: Optional[str] = RuntimeField(
+        default=None,
+        description="API key for this credential; falls back to the parent vlm.api_key when unset.",
+    )
+    api_base: Optional[str] = RuntimeField(
+        default=None,
+        description="API base URL for this credential; falls back to the parent vlm.api_base when unset.",
+    )
+    api_version: Optional[str] = RuntimeField(
+        default=None,
+        description=(
+            "API version for Azure OpenAI (e.g., '2025-01-01-preview'); "
+            "falls back to the parent vlm.api_version when unset."
+        ),
+    )
     forward_api_key: Optional[bool] = RuntimeField(
         default=None, description="Whether to pass api_key through to LiteLLM"
     )
     extra_headers: Optional[Dict[str, str]] = RuntimeField(
-        default=None, description="Extra HTTP headers"
+        default=None,
+        description="Extra HTTP headers for this credential; falls back to the parent vlm.extra_headers when unset.",
     )
     extra_request_body: Optional[Dict[str, Any]] = RuntimeField(
-        default=None, description="Extra JSON body fields"
+        default=None,
+        description="Extra JSON body fields for this credential; falls back to the parent vlm.extra_request_body when unset.",
     )
     reasoning_effort: Optional[str] = RuntimeField(
         default=None,
@@ -156,15 +173,19 @@ class VLMConfig(BaseModel):
     backup: Optional["VLMConfig"] = Field(
         default=None, description="Backup VLM configuration for failover (legacy)"
     )
-    model: Optional[str] = Field(default=None, description="Model name")
-    api_key: Optional[str] = Field(default=None, description="API key")
+    model: Optional[str] = Field(
+        default=None, description="Model name (or endpoint id) of the primary VLM."
+    )
+    api_key: Optional[str] = Field(default=None, description="API key for the VLM provider.")
     forward_api_key: Optional[bool] = Field(
         default=None,
         description=(
             "Whether to pass api_key through to LiteLLM. None uses provider-aware defaults."
         ),
     )
-    api_base: Optional[str] = Field(default=None, description="API base URL")
+    api_base: Optional[str] = Field(
+        default=None, description="API base URL for OpenAI-compatible providers."
+    )
     temperature: Optional[float] = Field(
         default=None, description="Generation temperature; None uses the provider default"
     )
@@ -187,7 +208,13 @@ class VLMConfig(BaseModel):
         ),
     )
 
-    provider: Optional[str] = Field(default=None, description="Provider type")
+    provider: Optional[str] = Field(
+        default=None,
+        description=(
+            "Provider name for this configuration; unknown names are accepted at "
+            "load and fail at first use."
+        ),
+    )
     backend: Optional[str] = Field(
         default=None, description="Backend provider (Deprecated, use 'provider' instead)"
     )
@@ -197,7 +224,13 @@ class VLMConfig(BaseModel):
         description="Multi-provider configuration, e.g. {'openai': {'api_key': 'xxx', 'api_base': 'xxx'}}",
     )
 
-    default_provider: Optional[str] = Field(default=None, description="Default provider name")
+    default_provider: Optional[str] = Field(
+        default=None,
+        description=(
+            "Provider selected when no credentials and no top-level provider are "
+            "set; must match a key of `providers`."
+        ),
+    )
 
     max_tokens: Optional[int] = Field(
         default=None,

@@ -282,9 +282,10 @@ describe('SchemaSections group tabs', () => {
   })
 })
 
-// Retired fields are marked by `deprecated: true` or a description opening with
-// "Deprecated" / "[Deprecated" or tagging "(Deprecated"; the form hides them but
-// never drops their stored values.
+// Retired fields are marked by `deprecated: true`, the backend's structured
+// `x-deprecated` flag, or a description opening with "Deprecated" / "[Deprecated"
+// or tagging "(Deprecated"; the form keeps them visible with a badge and never
+// drops their stored values.
 describe('SchemaSections deprecated fields', () => {
   afterEach(() => {
     translations = {}
@@ -315,8 +316,7 @@ describe('SchemaSections deprecated fields', () => {
       default_user: { type: 'string', description: 'Default user identifier' },
       default_agent: {
         anyOf: [{ type: 'string' }, { type: 'null' }],
-        description:
-          'Deprecated and ignored. User is the only data-plane identity.',
+        'x-deprecated': true,
       },
       service_name: { type: 'string', deprecated: true },
       storage: {
@@ -374,17 +374,34 @@ describe('SchemaSections deprecated fields', () => {
     return view
   }
 
-  it('hides deprecated sections and fields', () => {
+  it('shows deprecated sections and fields with a badge', () => {
     const { container } = renderStorage()
-    expect(screen.queryByText('default_agent')).toBeNull()
-    expect(screen.queryByText('service_name')).toBeNull()
-    expect(screen.queryByLabelText('port')).toBeNull()
-    expect(screen.queryByLabelText('backend')).toBeNull()
-    expect(screen.queryByText('transaction')).toBeNull()
-    // An object whose every field is deprecated renders no empty fieldset.
-    expect(screen.queryByText('legacy')).toBeNull()
-    expect(container.querySelectorAll('fieldset').length).toBe(1)
-    expect(screen.queryByLabelText('lock_timeout_secs')).toBeNull()
+    // Each deprecated node renders the badge; the storage section itself only
+    // mentions deprecation, so it must not carry one. Storage shows port,
+    // backend, the transaction object, pathlock.lock_timeout_secs and
+    // legacy.mode.
+    expect(screen.getAllByText('models.schemaDeprecated').length).toBe(5)
+    // Fields stay visible and editable: the key name is the legacy name and the
+    // accessible name is "<first sentence> <key>".
+    expect(
+      screen.getByLabelText('[Deprecated] Legacy AGFS service port. port'),
+    ).toBeTruthy()
+    expect(
+      screen.getByLabelText(
+        "Backend provider (Deprecated, use 'provider' instead) backend",
+      ),
+    ).toBeTruthy()
+    expect(screen.getByText('transaction')).toBeTruthy()
+    expect(screen.getByText('legacy')).toBeTruthy()
+    expect(
+      screen.getByLabelText('Deprecated internal field. lock_timeout_secs'),
+    ).toBeTruthy()
+    expect(container.querySelectorAll('fieldset').length).toBe(3)
+    fireEvent.click(screen.getByText('models.schemaTabGeneral'))
+    expect(screen.getByLabelText('default_agent')).toBeTruthy()
+    // service_name and default_agent each carry the badge on the General tab.
+    expect(screen.getAllByText('models.schemaDeprecated').length).toBe(2)
+    expect(screen.getByLabelText('service_name')).toBeTruthy()
   })
 
   it('keeps sections and fields that only mention deprecation', () => {

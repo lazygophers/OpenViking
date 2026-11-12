@@ -17,8 +17,12 @@ logger = get_logger(__name__)
 class VolcengineConfig(BaseModel):
     """Configuration for Volcengine VikingDB."""
 
-    ak: Optional[str] = Field(default=None, description="Volcengine Access Key")
-    sk: Optional[str] = Field(default=None, description="Volcengine Secret Key")
+    ak: Optional[str] = Field(
+        default=None, description="Volcengine Access Key ID for AK/SK-signed VikingDB requests."
+    )
+    sk: Optional[str] = Field(
+        default=None, description="Volcengine Secret Key paired with `ak`."
+    )
     api_key: Optional[str] = Field(
         default=None,
         description="Optional VikingDB Data API key for data-plane-only access",
@@ -42,7 +46,9 @@ class VolcengineConfig(BaseModel):
 class VikingDBConfig(BaseModel):
     """Configuration for VikingDB private deployment."""
 
-    host: Optional[str] = Field(default=None, description="VikingDB service host")
+    host: Optional[str] = Field(
+        default=None, description="HTTP(S) address of the VikingDB private deployment service."
+    )
     headers: Optional[Dict[str, str]] = Field(
         default_factory=dict, description="Custom headers for requests"
     )
@@ -241,10 +247,16 @@ class OpenGaussConfig(OpenGaussIndexConfig):
         default="127.0.0.1",
         description="openGauss host address (CN node when mode=distributed)",
     )
-    port: int = Field(default=5432, ge=1, le=65535, description="openGauss port")
-    user: str = Field(default="gaussdb", description="Database user")
-    password: str = Field(default="", description="Database password")
-    db_name: str = Field(default="openviking", description="Database name")
+    port: int = Field(
+        default=5432, ge=1, le=65535, description="TCP port of the openGauss server."
+    )
+    user: str = Field(
+        default="gaussdb", description="openGauss user used for the connection."
+    )
+    password: str = Field(default="", description="Password of the openGauss user.")
+    db_name: str = Field(
+        default="openviking", description="openGauss database holding the vector tables."
+    )
     mode: Literal["standalone", "distributed"] = Field(
         default="standalone",
         description="Deployment mode; distributed connects to an spq CN node.",
@@ -449,7 +461,9 @@ class VectorDBBackendConfig(BaseModel):
     )
 
     project_name: Optional[str] = Field(
-        default=DEFAULT_PROJECT_NAME, description="project name", alias="project"
+        default=DEFAULT_PROJECT_NAME,
+        description="VikingDB project holding the collections (set via the `project` key).",
+        alias="project",
     )
 
     index_name: Optional[str] = Field(

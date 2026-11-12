@@ -557,6 +557,56 @@ def test_read_exposes_config_schema_with_secret_markers(config_file):
     )
 
 
+def test_schema_flags_deprecated_fields():
+    """Studio shows a deprecation badge for legacy fields instead of hiding them."""
+    schema = config_schema()
+    props = schema["$defs"]
+    memory = props["MemoryConfig"]["properties"]
+    assert memory["agent_memory_enabled"]["x-deprecated"] is True
+    assert memory["working_memory_enabled"]["x-deprecated"] is True
+    assert memory["agent_memory_enabled"]["type"] == "boolean"
+    assert "memory_policy.memory_types" in memory["agent_memory_enabled"]["description"]
+    assert "memory_policy.working_memory.enabled" in (
+        memory["working_memory_enabled"]["description"]
+    )
+    assert memory["version"]["x-deprecated"] is True
+    assert props["VLMConfig"]["properties"]["backend"]["x-deprecated"] is True
+    assert props["EmbeddingModelConfig"]["properties"]["backend"]["x-deprecated"] is True
+
+
+def test_memory_legacy_keys_load_unchanged():
+    """Legacy memory keys stay load-and-drop: schema metadata never makes them real fields."""
+    from openviking_cli.utils.config.memory_config import MemoryConfig
+
+    clean = MemoryConfig.model_validate({})
+    legacy = MemoryConfig.model_validate(
+        {
+            "agent_memory_enabled": True,
+            "working_memory_enabled": False,
+            "version": "v2",
+        }
+    )
+    assert legacy.model_dump() == clean.model_dump()
+    assert set(MemoryConfig.model_fields) & {"agent_memory_enabled", "working_memory_enabled"} == set()
+
+
+def test_open_viking_config_loads_legacy_memory_keys_unchanged():
+    """A full ov.conf with the legacy memory keys loads exactly like a clean one."""
+    from openviking_cli.utils.config.memory_config import MemoryConfig
+    from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
+
+    legacy = OpenVikingConfig.from_dict(
+        {
+            "memory": {
+                "agent_memory_enabled": True,
+                "working_memory_enabled": True,
+                "version": "v1",
+            }
+        }
+    )
+    assert legacy.memory.model_dump() == MemoryConfig.model_validate({}).model_dump()
+
+
 def test_schema_marks_fixed_value_fields_with_enums():
     """Studio renders fixed-value fields as dropdowns; enums live on the schema."""
     schema = config_schema()

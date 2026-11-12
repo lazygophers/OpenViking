@@ -23,8 +23,11 @@ import { useTranslation } from 'react-i18next'
 export type ConfigSchema = Record<string, any>
 const MASK = '********'
 const MODEL_TAB_KINDS = ['vlm', 'embedding']
-// Backend JSON Schema flag on ov.conf fields that only apply after a server restart.
+// Backend JSON Schema flags. `x-restart-required` marks ov.conf fields that only
+// apply after a server restart; `x-deprecated` marks retired fields that the form
+// keeps visible with a badge instead of hiding.
 const RESTART_REQUIRED = 'x-restart-required'
+const DEPRECATED_FLAG = 'x-deprecated'
 
 function resolveNode(schema: ConfigSchema, node: ConfigSchema): ConfigSchema {
   if (typeof node.$ref === 'string' && schema.$defs)
@@ -84,30 +87,17 @@ function refChain(schema: ConfigSchema, node: ConfigSchema): string[] {
   return union ? refChain(schema, union) : []
 }
 
-// Retired ov.conf fields carry JSON Schema `deprecated: true` or a backend description
-// opening with "Deprecated" / "[Deprecated" or tagging "(Deprecated"; prose that only
-// mentions a deprecated field elsewhere does not match.
+// Retired ov.conf fields carry JSON Schema `deprecated: true`, the backend's
+// structured `x-deprecated` flag, or a description opening with "Deprecated" /
+// "[Deprecated" or tagging "(Deprecated"; prose that only mentions a deprecated
+// field elsewhere does not match. Deprecated fields stay visible with a badge
+// instead of being hidden: users must be able to see what their legacy keys mean.
 const DEPRECATED = /^\s*\[?deprecated\b|\(deprecated\b/i
-function isDeprecated(schema: ConfigSchema, node: ConfigSchema): boolean {
-  const prop = resolveNode(schema, node)
+function isDeprecated(node: ConfigSchema): boolean {
   return (
-    prop.deprecated === true ||
-    [node.description, prop.description].some(
-      (text) => typeof text === 'string' && DEPRECATED.test(text),
-    )
-  )
-}
-
-// A node is hidden when deprecated itself or when it is an object whose every field
-// is; checking one level only keeps cyclic $refs from recursing here.
-function isHidden(schema: ConfigSchema, node: ConfigSchema): boolean {
-  const children = Object.values(
-    object(resolveNode(schema, node).properties),
-  ) as ConfigSchema[]
-  return (
-    isDeprecated(schema, node) ||
-    (children.length > 0 &&
-      children.every((child) => isDeprecated(schema, child)))
+    node.deprecated === true ||
+    node[DEPRECATED_FLAG] === true ||
+    (typeof node.description === 'string' && DEPRECATED.test(node.description))
   )
 }
 
@@ -164,14 +154,13 @@ const SECTION_HIDDEN_FIELDS: Record<string, string[]> = {
 // Properties the form renders. Hidden fields stay in the stored value: callers spread
 // the current object before applying an edit, so saving never drops them.
 function visibleProperties(
-  schema: ConfigSchema,
   prop: ConfigSchema,
   section: string,
 ): Array<[string, ConfigSchema]> {
   const hidden = SECTION_HIDDEN_FIELDS[section] ?? []
   return Object.entries(
     (prop.properties ?? {}) as Record<string, ConfigSchema>,
-  ).filter(([key, child]) => !hidden.includes(key) && !isHidden(schema, child))
+  ).filter(([key]) => !hidden.includes(key))
 }
 
 type FieldProps = {
@@ -268,12 +257,22 @@ function RestartBadge({
   ) : null
 }
 
+function DeprecatedBadge({ className }: { className?: string }) {
+  const { t } = useTranslation('settings')
+  return (
+    <Badge variant="outline" className={className}>
+      {t('models.schemaDeprecated')}
+    </Badge>
+  )
+}
+
 function FieldTitle({
   id,
   name,
   title,
   hidden,
   restart,
+  deprecated,
 }: {
   id: string
   name: string
@@ -281,6 +280,8 @@ function FieldTitle({
   hidden?: boolean
   // Schema node whose restart flag adds a badge beside (not inside) the label.
   restart?: ConfigSchema
+  // Schema node whose deprecation adds a badge beside the label.
+  deprecated?: ConfigSchema
 }) {
   const label = (
     <FieldLabel htmlFor={id} className={hidden ? 'sr-only' : undefined}>
@@ -294,14 +295,15 @@ function FieldTitle({
       ) : null}
     </FieldLabel>
   )
-  return restart?.[RESTART_REQUIRED] === true && !hidden ? (
-    <div className="flex items-center gap-2">
-      {label}
-      <RestartBadge node={restart} />
-    </div>
-  ) : (
-    label
-  )
+  const badges =
+    !hidden && (restart?.[RESTART_REQUIRED] === true || isDeprecated(deprecated ?? {})) ? (
+      <div className="flex items-center gap-2">
+        {label}
+        <RestartBadge node={restart ?? {}} />
+        {isDeprecated(deprecated ?? {}) ? <DeprecatedBadge /> : null}
+      </div>
+    ) : null
+  return badges ?? label
 }
 
 function SecretValue({
@@ -314,6 +316,7 @@ function SecretValue({
   hint,
   labelHidden,
   restart,
+  deprecated,
 }: {
   id: string
   name: string
@@ -324,6 +327,7 @@ function SecretValue({
   hint?: string
   labelHidden?: boolean
   restart?: ConfigSchema
+  deprecated?: ConfigSchema
 }) {
   const { t } = useTranslation('settings')
   // Typed secrets live in local state; "" stays local so an untouched field keeps
@@ -338,6 +342,7 @@ function SecretValue({
         title={title}
         hidden={labelHidden}
         restart={restart}
+        deprecated={deprecated}
       />
       <Input
         id={id}
@@ -368,6 +373,7 @@ function JsonValue({
   hint,
   labelHidden,
   restart,
+  deprecated,
 }: {
   id: string
   name: string
@@ -378,6 +384,7 @@ function JsonValue({
   hint?: string
   labelHidden?: boolean
   restart?: ConfigSchema
+  deprecated?: ConfigSchema
 }) {
   const { t } = useTranslation('settings')
   const [text, setText] = React.useState(
@@ -392,6 +399,7 @@ function JsonValue({
         title={title}
         hidden={labelHidden}
         restart={restart}
+        deprecated={deprecated}
       />
       <Textarea
         id={id}
@@ -455,6 +463,7 @@ function EditableEnumField({
         title={title}
         hidden={labelHidden}
         restart={prop}
+        deprecated={prop}
       />
       <div className="relative w-72">
         <Input
@@ -541,9 +550,10 @@ function SchemaField({
           {title ?? <span className="font-mono">{name}</span>}
           {title ? <KeyName name={name} /> : null}
           <RestartBadge node={prop} />
+          {isDeprecated(prop) ? <DeprecatedBadge /> : null}
         </legend>
         <Help text={rest} />
-        {visibleProperties(schema, prop, path[0]).map(([key, child]) => (
+        {visibleProperties(prop, path[0]).map(([key, child]) => (
           <SchemaField
             key={key}
             id={`${id}-${key}`}
@@ -578,6 +588,7 @@ function SchemaField({
         hint={hint}
         labelHidden={labelHidden}
         restart={prop}
+        deprecated={prop}
       />
     )
   if (Array.isArray(prop.enum) && prop['x-enum-editable'] === true)
@@ -615,6 +626,7 @@ function SchemaField({
           title={title}
           hidden={labelHidden}
           restart={prop}
+          deprecated={prop}
         />
         <Select
           items={items}
@@ -654,6 +666,7 @@ function SchemaField({
             title={title}
             hidden={labelHidden}
             restart={prop}
+            deprecated={prop}
           />
           {/* Optional booleans: an unset value reads as off; clearing restores the default. */}
           {prop.nullable && typeof value === 'boolean' ? (
@@ -682,6 +695,7 @@ function SchemaField({
           title={title}
           hidden={labelHidden}
           restart={prop}
+          deprecated={prop}
         />
         <Input
           id={id}
@@ -711,6 +725,7 @@ function SchemaField({
           title={title}
           hidden={labelHidden}
           restart={prop}
+          deprecated={prop}
         />
         <Input
           id={id}
@@ -735,6 +750,7 @@ function SchemaField({
       help={help}
       labelHidden={labelHidden}
       restart={prop}
+      deprecated={prop}
     />
   )
 }
@@ -786,7 +802,7 @@ function SchemaSection({
     prop.properties ? [name, '_'] : [name],
     prop.description,
   )
-  const fields = visibleProperties(schema, prop, name)
+  const fields = visibleProperties(prop, name)
   const { title, rest } = splitHelp(help)
   return (
     <details
@@ -801,6 +817,7 @@ function SchemaSection({
           </span>
         ) : null}
         <RestartBadge node={prop} className="ml-2" />
+        {isDeprecated(prop) ? <DeprecatedBadge className="ml-2" /> : null}
       </summary>
       <div className="mt-4 grid gap-4">
         {/* Scalar sections show the remainder on their single field instead. */}
@@ -1024,9 +1041,7 @@ export function SchemaSections({
   if (!schema) return null
   const sections = Object.entries(
     object(schema.properties) as Record<string, ConfigSchema>,
-  ).filter(
-    ([key, node]) => !MODEL_TAB_KINDS.includes(key) && !isHidden(schema, node),
-  )
+  ).filter(([key]) => !MODEL_TAB_KINDS.includes(key))
   if (!sections.length) return null
   return (
     <SchemaSectionTabs

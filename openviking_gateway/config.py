@@ -141,7 +141,13 @@ class GatewayConfig(BaseModel):
         default=True,
         description="Register the gateway administration routes; model routes and /health stay available when off.",
     )
-    storage: StorageConfig = Field(default_factory=StorageConfig)
+    storage: StorageConfig = Field(
+        default_factory=StorageConfig,
+        description=(
+            "Where the gateway persists kernel and management state: sqlite or "
+            "redis providers with their shared Redis connection settings."
+        ),
+    )
     management_key: str = Field(
         default="",
         repr=False,
@@ -202,7 +208,13 @@ class GatewayConfig(BaseModel):
     capture_concurrency: int = Field(
         default=1, ge=1, description="Concurrent conversation deliveries per process."
     )
-    client_rules: ClientRules = Field(default_factory=ClientRules)
+    client_rules: ClientRules = Field(
+        default_factory=ClientRules,
+        description=(
+            "Changes to the packaged client classification rules (plugin tags, "
+            "noise tags, noise and auxiliary patterns), applied when the gateway starts."
+        ),
+    )
 
     @model_validator(mode="after")
     def validate_tenancy(self):

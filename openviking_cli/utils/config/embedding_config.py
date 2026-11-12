@@ -23,7 +23,10 @@ class EmbeddingCredential(BaseModel):
     )
 
     id: Optional[str] = Field(default=None, description="Unique identifier for this credential")
-    provider: Optional[str] = Field(default=None, description="Provider type")
+    provider: Optional[str] = Field(
+        default=None,
+        description="Provider for this credential; falls back to the parent embedding provider when unset.",
+    )
     model: Optional[str] = Field(
         default=None,
         description=(
@@ -32,23 +35,54 @@ class EmbeddingCredential(BaseModel):
             "each credential to point to a different deployment / endpoint."
         ),
     )
-    api_key: Optional[str] = Field(default=None, description="API key")
-    api_base: Optional[str] = Field(default=None, description="API base URL")
-    api_version: Optional[str] = Field(default=None, description="API version")
+    api_key: Optional[str] = Field(
+        default=None,
+        description="API key for this credential; falls back to the parent embedding api_key when unset.",
+    )
+    api_base: Optional[str] = Field(
+        default=None,
+        description="API base URL for this credential; falls back to the parent embedding api_base when unset.",
+    )
+    api_version: Optional[str] = Field(
+        default=None,
+        description=(
+            "API version for Azure OpenAI (e.g., '2025-01-01-preview'); "
+            "falls back to the parent embedding api_version when unset."
+        ),
+    )
     ak: Optional[str] = Field(default=None, description="Access Key ID for VikingDB API")
     sk: Optional[str] = Field(default=None, description="Access Key Secret for VikingDB API")
-    region: Optional[str] = Field(default=None, description="Region for VikingDB API")
-    host: Optional[str] = Field(default=None, description="Host for VikingDB API")
-    extra_headers: Optional[dict[str, str]] = Field(default=None, description="Extra HTTP headers")
+    region: Optional[str] = Field(
+        default=None,
+        description="Region for the VikingDB API; falls back to the parent embedding region when unset.",
+    )
+    host: Optional[str] = Field(
+        default=None,
+        description="Host for the VikingDB API; falls back to the parent embedding host when unset.",
+    )
+    extra_headers: Optional[dict[str, str]] = Field(
+        default=None,
+        description="Extra HTTP headers for this credential; falls back to the parent embedding extra_headers when unset.",
+    )
 
 
 class EmbeddingModelConfig(BaseModel):
     """Configuration for a specific embedding model"""
 
-    model: Optional[str] = Field(default=None, description="Model name")
-    api_key: Optional[str] = Field(default=None, description="API key")
-    api_base: Optional[str] = Field(default=None, description="API base URL")
-    dimension: Optional[int] = Field(default=None, description="Embedding dimension")
+    model: Optional[str] = Field(
+        default=None, description="Model name (or endpoint id) of the embedding model."
+    )
+    api_key: Optional[str] = Field(default=None, description="API key for the embedding provider.")
+    api_base: Optional[str] = Field(
+        default=None, description="API base URL for OpenAI-compatible providers."
+    )
+    dimension: Optional[int] = Field(
+        default=None,
+        description=(
+            "Vector dimension produced by the model; must match the dimension "
+            "already stored in the vectordb collection."
+        ),
+    )
     batch_size: int = Field(default=32, description="Batch size for embedding generation")
     input: str = Field(default="multimodal", description="Input type: 'text' or 'multimodal'")
     query_param: Optional[str] = Field(
@@ -83,7 +117,12 @@ class EmbeddingModelConfig(BaseModel):
         default="volcengine",
         description="Backend type (Deprecated, use 'provider' instead): 'openai', 'volcengine', 'vikingdb', 'voyage', 'local'",
     )
-    version: Optional[str] = Field(default=None, description="Model version")
+    version: Optional[str] = Field(
+        default=None,
+        description=(
+            "Model version for VikingDB models (passed as model_version); unused by other providers."
+        ),
+    )
     ak: Optional[str] = Field(default=None, description="Access Key ID for VikingDB API")
     sk: Optional[str] = Field(default=None, description="Access Key Secretfor VikingDB API")
     region: Optional[str] = Field(default=None, description="Region for VikingDB API")
@@ -649,11 +688,19 @@ class EmbeddingConfig(BaseModel):
     Environment variables are mapped to these configurations.
     """
 
-    dense: Optional[EmbeddingModelConfig] = Field(default=None)
-    sparse: Optional[EmbeddingModelConfig] = Field(default=None)
-    hybrid: Optional[EmbeddingModelConfig] = Field(default=None)
+    dense: Optional[EmbeddingModelConfig] = Field(
+        default=None, description="Dense embedding model configuration."
+    )
+    sparse: Optional[EmbeddingModelConfig] = Field(
+        default=None, description="Sparse embedding model configuration."
+    )
+    hybrid: Optional[EmbeddingModelConfig] = Field(
+        default=None,
+        description="Hybrid embedding model configuration (a single model returning both dense and sparse vectors).",
+    )
     circuit_breaker: EmbeddingCircuitBreakerConfig = Field(
-        default_factory=EmbeddingCircuitBreakerConfig
+        default_factory=EmbeddingCircuitBreakerConfig,
+        description="Failure handling for embedding calls: failure threshold and reset timeouts.",
     )
 
     max_concurrent: int = Field(
@@ -668,7 +715,11 @@ class EmbeddingConfig(BaseModel):
     )
     text_source: str = Field(
         default=TEXT_SOURCE_CONTENT_ONLY,
-        description="Text source for file vectorization: summary_first|content_only",
+        description=(
+            "Text source for file vectorization: summary_first|content_only. "
+            "The value 'summary_only' is deprecated; use 'summary_first' instead "
+            "(files without a summary still fall back to content)."
+        ),
     )
     max_input_tokens: int = Field(
         default=4096,

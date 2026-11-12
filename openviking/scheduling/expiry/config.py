@@ -150,7 +150,10 @@ class ExpiryConfig(BaseModel):
         gt=0,
         description="Maximum seconds to wait for expiry tasks on startup and shutdown.",
     )
-    redis: ExpiryRedisConfig = Field(default_factory=ExpiryRedisConfig)
+    redis: ExpiryRedisConfig = Field(
+        default_factory=ExpiryRedisConfig,
+        description="Redis connection used by distributed expiry scheduling.",
+    )
 
     def validate_for_runtime(self) -> None:
         if not self.service_name.strip():

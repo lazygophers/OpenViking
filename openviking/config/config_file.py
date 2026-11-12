@@ -272,6 +272,45 @@ def _inject_enums(schema: dict) -> None:
                 node["x-enum-editable"] = True
 
 
+# Schema-only presentation of retired fields: ``x-deprecated`` flags existing
+# properties, and legacy keys popped before validation
+# (memory_config.py drop_deprecated_memory_fields) are added to the MemoryConfig
+# schema so Studio can show what they meant. UI metadata only: the injected keys
+# stay absent from the models, and loading keeps dropping them unchanged.
+def _inject_deprecations(schema: dict) -> None:
+    defs = schema.get("$defs", {})
+
+    def flag(def_name: str, field: str) -> None:
+        node = defs.get(def_name, {}).get("properties", {}).get(field)
+        if isinstance(node, dict):
+            node["x-deprecated"] = True
+
+    properties = defs.get("MemoryConfig", {}).get("properties", {})
+    legacy = {
+        "agent_memory_enabled": (
+            "Deprecated and ignored. Use session memory_policy.memory_types "
+            "to control trajectory/experience extraction."
+        ),
+        "working_memory_enabled": (
+            "Deprecated and ignored. Use session memory_policy.working_memory.enabled "
+            "to control archive summaries."
+        ),
+    }
+    for field, description in legacy.items():
+        if field not in properties:
+            properties[field] = {
+                "type": "boolean",
+                "description": description,
+                "x-deprecated": True,
+            }
+    for def_name, field in (
+        ("MemoryConfig", "version"),
+        ("VLMConfig", "backend"),
+        ("EmbeddingModelConfig", "backend"),
+    ):
+        flag(def_name, field)
+
+
 @lru_cache(maxsize=1)
 def config_schema() -> dict:
     """JSON schema of the whole ov.conf, including the server section."""
@@ -283,6 +322,7 @@ def config_schema() -> dict:
     schema["properties"]["server"] = server
     _mark_secrets(schema)
     _inject_enums(schema)
+    _inject_deprecations(schema)
     return schema
 
 
