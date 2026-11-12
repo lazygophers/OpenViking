@@ -86,7 +86,7 @@ const {
 vi.mock(
   '#/features/admin/server-configuration/lib/config-file-api',
   async (importOriginal) => {
-    const actual = await importOriginal<typeof import('#/features/admin/server-configuration/lib/config-file-api')>()
+    const actual = await importOriginal()
     return {
       ...actual,
       createConfigFileApi: () => ({
